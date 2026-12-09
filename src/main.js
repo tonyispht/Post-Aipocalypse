@@ -85,13 +85,13 @@ scene.add(sky);
 // ---- moods ----
 const C = (r, g, b) => new THREE.Color(r, g, b);
 const MOODS = [
-  { name: 'Gloaming', haze: 0.085, rays: 0.34, gleam: 0.8, fog: C(0.105, 0.165, 0.15), top: C(0.05, 0.09, 0.12), sunColor: C(0.95, 0.75, 0.55), sun: 1.1, hemiSky: C(0.5, 0.7, 0.68), hemiGround: C(0.09, 0.11, 0.06), hemi: 1.5, ambient: C(0.25, 0.34, 0.3), see: 52, exposure: 1.12, night: 0.55, shaft: 0.15, lamps: 34, lift: [0.0, 0.012, 0.018] },
-  { name: 'Pale morning', haze: 0.035, rays: 0.28, gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lift: [0.008, 0.01, 0.004] },
-  { name: 'Deep night', haze: 0.15, rays: 0.18, gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lift: [0.0, 0.006, 0.016] },
+  { name: 'Gloaming', haze: 0.085, rays: 0.34, gleam: 0.8, fog: C(0.105, 0.165, 0.15), top: C(0.05, 0.09, 0.12), sunColor: C(0.95, 0.75, 0.55), sun: 1.1, hemiSky: C(0.5, 0.7, 0.68), hemiGround: C(0.09, 0.11, 0.06), hemi: 1.5, ambient: C(0.25, 0.34, 0.3), see: 52, exposure: 1.12, night: 0.55, shaft: 0.15, lamps: 34, lit: 1, lift: [0.0, 0.012, 0.018] },
+  { name: 'Pale morning', haze: 0.035, rays: 0.28, gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lit: 0, lift: [0.008, 0.01, 0.004] },
+  { name: 'Deep night', haze: 0.15, rays: 0.18, gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lit: 1, lift: [0.0, 0.006, 0.016] },
 ];
-// starts in deep night so the lights coming on show to best effect; the time-of-day button still cycles and is remembered
-const savedMood = store.get('afterlight-mood-v2');
-let mood = savedMood === null || savedMood === undefined || savedMood === '' ? 2 : Math.min(2, Number(savedMood) || 0);
+// always starts in deep night so the lights coming on show to best effect; the time-of-day button and sleeping still cycle it.
+// Building and street lights follow the time of day: on from dusk (Gloaming) through the night, off once it's full daylight.
+let mood = 2;
 
 // ---- shared scenery that survives a new city ----
 const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
@@ -135,7 +135,7 @@ function applyMood() {
   if (world) {
     world.ground.uniforms.ambient.value.copy(m.ambient);
     world.grass.uniforms.ambient.value.copy(m.ambient);
-    world.lamps.shaft.material.uniforms.strength.value = m.shaft;
+    world.lamps.shaft.material.uniforms.strength.value = m.shaft * U.lit.value;
   }
 }
 
@@ -347,7 +347,7 @@ function newCity(seed) {
 $('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
 $('replay').onclick = () => { menu.hidden = true; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
-$('mood').onclick = () => { mood = (mood + 1) % MOODS.length; store.set('afterlight-mood-v2', mood); applyMood(); say(MOODS[mood].name); };
+$('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? '🔊' : '🔇'; };
 
 const root = document.documentElement;
@@ -504,7 +504,7 @@ function scatterLight() {
 const lampPower = (at) => {
   const reached = THREE.MathUtils.clamp((U.power.value - Math.hypot(at.hx - U.origin.value.x, at.hz - U.origin.value.y) - 20) / 8, 0, 1);
   const flicker = at.state === 1 ? (Math.sin(clock * 23) * Math.sin(clock * 7.3) > -0.2 ? 1 : 0.15) : 1;
-  return reached * flicker;
+  return reached * flicker * U.lit.value;
 };
 
 // ---- the prison: caught by the sphere bot, you wake in a locked cell and can only sleep your way out ----
@@ -546,7 +546,7 @@ function campSleep() {
   const hours = 4 + Math.floor(Math.random() * 4);
   say('You lie down by the fire…');
   setTimeout(() => {
-    mood = (mood + 1) % MOODS.length; store.set('afterlight-mood-v2', mood); applyMood();
+    mood = (mood + 1) % MOODS.length; applyMood();
     camp.settle();
     napping = false;
     blackoutTo = 0;
@@ -718,7 +718,10 @@ function frame(now) {
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
 
-  const powerHere = THREE.MathUtils.clamp((U.power.value - Math.hypot(f.x - U.origin.value.x, f.z - U.origin.value.y)) / 20, 0, 1);
+  // lights switch on and off with the time of day, with a short fade
+  U.lit.value = THREE.MathUtils.damp(U.lit.value, MOODS[mood].lit, 2.5, dt);
+  world.lamps.shaft.material.uniforms.strength.value = MOODS[mood].shaft * U.lit.value;
+  const powerHere = THREE.MathUtils.clamp((U.power.value - Math.hypot(f.x - U.origin.value.x, f.z - U.origin.value.y)) / 20, 0, 1) * U.lit.value;
   for (const l of lampLights) {
     const at = l.userData.at;
     if (!at) continue;

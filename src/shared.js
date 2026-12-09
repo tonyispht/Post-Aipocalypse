@@ -11,6 +11,7 @@ export const U = {
   player: { value: new THREE.Vector3() },
   sky: { value: new THREE.Color() },
   night: { value: 0.5 },
+  lit: { value: 1 },                      // 0..1: building and street lights switched on (dusk to dawn), off in full daylight
   lampMap: { value: null },
   trail: { value: null },
   ultra: { value: 0 },
@@ -19,14 +20,16 @@ export const U = {
 
 export const POWER_GLSL = `
 uniform float uTime, uPower; uniform vec2 uOrigin;
-float powered(vec2 p, float h){
+uniform float uLit;
+float poweredAllDay(vec2 p, float h){
   float k = uPower - length(p - uOrigin) - h * 28.0;
   if (k <= 0.0) return 0.0;
   float on = smoothstep(0.0, 6.0, k);
   if (k < 14.0) on *= step(0.45, fract(sin(floor(uTime * 17.0) + h * 91.7) * 4375.85));
   return on;
-}`;
-export const powerUniforms = (s) => Object.assign(s, { uTime: U.time, uPower: U.power, uOrigin: U.origin });
+}
+float powered(vec2 p, float h){ return poweredAllDay(p, h) * uLit; }`;
+export const powerUniforms = (s) => Object.assign(s, { uTime: U.time, uPower: U.power, uOrigin: U.origin, uLit: U.lit });
 
 export const NOISE_GLSL = `
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }

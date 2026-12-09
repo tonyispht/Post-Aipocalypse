@@ -172,7 +172,7 @@ export function makeProps(root, seed, lamps, environment, dot) {
       if (m > 0.5 && m < 1.5) on = cyc;
       else if (m > 1.5 && m < 2.5) on = (c > 0.5 && c < 1.5) ? step(0.5, fract(uTime * 0.9 + lens.w)) : 0.0;
       else if (m > 2.5) on = c < 0.5 ? (0.25 + 0.75 * step(0.32, fract(sin(floor(uTime * 8.0) * 12.9 + lens.w * 70.0) * 437.5))) : 0.0;
-      return on * powered(w.xz, lens.w * 0.4);
+      return on * poweredAllDay(w.xz, lens.w * 0.4); // traffic lights run day and night
     }
     vec3 lensColour(){ return ${COLOURS.map((c, i) => `lens.x < ${i}.5 ? ${c} : `).join('')}vec3(0.0); }`;
   const base = () => {
