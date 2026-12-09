@@ -45,7 +45,7 @@ export function makeLots(world) {
       const steps = Math.max(1, floors - cfg.floors.setbackStart + 1);
       cfg.floors.setback = Math.max(0, Math.floor((Math.min(fp.width, fp.depth) - 11) / 2 / steps * 10) / 10);
     }
-    cfg.roof.type = 'flat';
+    cfg.roof.type = 'flat'; // every tower has a flat roof you can walk out on
     cfg.roof.parapet = rng.range(0.5, 1.1);
     Object.assign(cfg.windows, { shape: 'rect', width: rng.range(1.3, 2.1), height: rng.range(1.55, 2), sill: rng.range(0.5, 0.8), spacing: rng.range(0.55, 1.2), frame: 'thin', lighting: 'some', shutters: false });
     cfg.doors.steps = true;
@@ -56,7 +56,7 @@ export function makeLots(world) {
     cfg.materials.glass = '#31484a';
     Object.assign(cfg.details, {
       balconies: rng() < 0.65 ? rng.range(0.2, 0.65) : 0, railings: true, vents: rng.int(2, 8), antennas: rng.int(0, 3),
-      pipes: rng.range(0, 0.4), weathering: rng.range(0.6, 0.95), damage: rng() < 0.45 ? rng.range(0.04, 0.13) : 0,
+      pipes: rng.range(0, 0.4), weathering: rng.range(0.6, 0.95), damage: (rng() < 0.45 && rng.range(0.04, 0.13), 0), // every tower stands whole (the draws keep the rest of the layout unchanged)
       sign: rng() < 0.22 ? 'neon' : 'none', signText: rng.pick(SIGNS),
     });
     cfg.interior.mode = 'floors';

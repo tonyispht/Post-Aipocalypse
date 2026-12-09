@@ -630,7 +630,7 @@ function frame(now) {
   post.final.fade.value = 1 - blackout;
   if (powerAt !== null && clock > powerAt) {
     if (!frame.surged) { audio.surge(); frame.surged = true; U.power.value = 0; }
-    U.power.value += dt * 24;
+    U.power.value += dt * 48; // the lights sweep outward at 48 m/s
     if (U.power.value > 800) { powerAt = null; frame.surged = false; }
   }
 
