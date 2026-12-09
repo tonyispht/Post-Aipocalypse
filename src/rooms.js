@@ -8,7 +8,7 @@ import { SLAB } from '../vendor/building-generator/src/core/plan.js';
 const THICK = 0.14, DOOR_W = 1.0, DOOR_H = 2.1, STEP = 0.25, COLOR = 0xb4afa2;
 
 export function makeRooms(plan, { skipGround = false } = {}) {
-  const boxes = [];
+  const boxes = [], rooms = []; // rooms: every room and corridor, for decay.js to furnish
   const t = plan.thickness;
   const s = plan.stair;
   const keep = s && { x0: s.x0 - 0.9, x1: s.x1 + (s.rot ? 1.8 : 0.9), z0: s.z0 - 0.9, z1: s.z1 + (s.rot ? 0.9 : 1.8) };
@@ -84,6 +84,7 @@ export function makeRooms(plan, { skipGround = false } = {}) {
     };
 
     const bc = (b0 + b1) / 2 + rng.range(-0.9, 0.9), half = 0.95;
+    rooms.push({ level: L.index, y0, y1, alongX, P, ok: (a, b) => inside(a, b) && free(a, b), a0, a1, bIn: bc - half, bOut: bc + half, corridor: true, lobby: L.index === 0 });
     const walls = [[bc - half, b0], [bc + half, b1]];
     for (const [edge, outer] of walls) {
       // cross walls, staggered from side to side
@@ -99,13 +100,20 @@ export function makeRooms(plan, { skipGround = false } = {}) {
       const doors = [];
       for (let i = 0; i < cells.length - 1; i++) doors.push((cells[i] + cells[i + 1]) / 2 + rng.range(-0.4, 0.4));
       run(true, edge, a0 - 0.18, a1 + 0.18, doors);
+      const opened = new Set(); // cross walls with a doorway through to the next room
       for (const c of cuts) {
         const between = rng() < 0.35 ? [(edge + outer) / 2 + rng.range(-0.6, 0.6)] : [];
+        if (between.length) opened.add(c);
         run(false, c, Math.min(edge, outer) - 0.1, Math.max(edge, outer) + 0.1, between);
+      }
+      for (let i = 0; i < cells.length - 1; i++) {
+        rooms.push({ level: L.index, y0, y1, alongX, P, ok: (a, b) => inside(a, b) && free(a, b), a0: cells[i], a1: cells[i + 1], bIn: edge, bOut: outer, door: doors[i],
+          openLow: i > 0 && opened.has(cells[i]), openHigh: i < cells.length - 2 && opened.has(cells[i + 1]), lobby: L.index === 0 });
       }
     }
   }
   if (!boxes.length) return null;
+  const out = { rooms };
 
   // boxes to one mesh and a triangle soup for collision
   const n = boxes.length, pos = new Float32Array(n * 72), nor = new Float32Array(n * 72), uv = new Float32Array(n * 48), index = new Uint32Array(n * 36);
@@ -128,6 +136,6 @@ export function makeRooms(plan, { skipGround = false } = {}) {
       for (const k of [0, 1, 2, 0, 2, 3]) tris.set(pos.subarray((base + k) * 3, (base + k) * 3 + 3), ti++ * 3);
     }
   });
-  const mat = { slot: 'wall', color: COLOR, map: null, emissive: 0, double: false, opacity: 1 };
-  return { mesh: { pos, nor, uv, col: undefined, index, mat }, tris };
+  const mat = { slot: 'interior', color: COLOR, map: null, emissive: 0, double: false, opacity: 1 };
+  return Object.assign(out, { mesh: { pos, nor, uv, col: undefined, index, mat }, tris });
 }

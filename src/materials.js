@@ -44,7 +44,48 @@ export function weathered(material, kindExpr) {
         totalEmissiveRadiance = diffuseColor.rgb * on * 4.0;
         diffuseColor.rgb *= 0.2;
       }
-      if ((kind > 2.5) || (kind > 0.5 && kind < 1.5)) {
+      else if (kind > 3.5 && kind < 4.5) {
+        // abandoned interiors: grey-green stained concrete, cracks, damp ceilings, cracked tiles under drifts of dead leaves
+        float up = step(0.6, vWorldN.y), down = step(0.6, -vWorldN.y);
+        vec2 p = up + down > 0.5 ? vWorld.xz : face;
+        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.31, 0.27) * (0.65 + lum * 0.45), 0.92);
+        float stain = noise2(p * 0.35) * 0.6 + noise2(p * 1.7) * 0.3 + noise2(p * 6.0) * 0.1;
+        diffuseColor.rgb *= mix(0.4, 1.05, smoothstep(0.25, 0.75, stain));
+        // thin jagged cracks in patches (warped so they zig-zag instead of looping)
+        vec2 q = p * 1.6 + (vec2(noise2(p * 7.0), noise2(p * 7.0 + 5.3)) - 0.5) * 0.5;
+        float c1 = abs(noise2(q) - 0.5) * 2.0;
+        float crack = (1.0 - smoothstep(0.0, 0.018, c1)) * smoothstep(0.58, 0.68, noise2(p * 0.22 + 3.0));
+        diffuseColor.rgb *= 1.0 - crack * 0.6;
+        float damp = noise2(p * 0.18 + 5.0) * 0.7 + noise2(p * 0.8) * 0.3;
+        vec3 moss = vec3(0.05, 0.085, 0.03) * (0.6 + noise2(p * 9.0) * 0.8);
+        if (down > 0.5) {
+          // the ceiling: big dark water stains with moss creeping through them
+          diffuseColor.rgb *= 0.72 * mix(1.0, 0.35, smoothstep(0.5, 0.75, damp));
+          diffuseColor.rgb = mix(diffuseColor.rgb, moss, smoothstep(0.62, 0.8, damp) * 0.7);
+        } else if (up > 0.5) {
+          // the floor: worn tiles, a few broken out, and drifts of dead leaves and grit
+          vec2 tile = fract(p / 0.6), id = floor(p / 0.6);
+          float grout = 1.0 - smoothstep(0.0, 0.04, min(min(tile.x, 1.0 - tile.x), min(tile.y, 1.0 - tile.y)));
+          diffuseColor.rgb *= 1.0 - grout * 0.35;
+          float broken = step(0.8, hash12(id * 1.7 + 3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.1, 0.085), broken * 0.6);
+          float drift = smoothstep(0.45, 0.6, noise2(p * 0.28 + 2.0) * 0.75 + noise2(p * 1.4) * 0.25);
+          float m = noise2(p * 13.0), m2 = noise2(p * 31.0 + 4.0);
+          vec3 leaves = mix(mix(vec3(0.05, 0.035, 0.018), vec3(0.15, 0.1, 0.045), m), vec3(0.07, 0.08, 0.035), step(0.6, m2));
+          diffuseColor.rgb = mix(diffuseColor.rgb, leaves, drift * 0.92);
+          diffuseColor.rgb = mix(diffuseColor.rgb, moss, smoothstep(0.7, 0.85, damp) * 0.5 * (1.0 - drift));
+        } else {
+          // walls: water running down from the floor above, damp and moss in patches
+          float streak = noise2(p * vec2(2.6, 0.11)) * 0.7 + noise2(p * vec2(7.0, 0.4)) * 0.3;
+          diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.2, 0.62, streak));
+          diffuseColor.rgb = mix(diffuseColor.rgb, moss, smoothstep(0.66, 0.84, damp) * 0.75);
+        }
+      } else if (kind > 4.5) {
+        // furniture and debris: a film of grime
+        diffuseColor.rgb *= 0.7 + 0.45 * noise2(vWorld.xz * 3.0 + vWorld.y * 2.0);
+      }
+      if ((kind > 2.5 && kind < 3.5) || (kind > 0.5 && kind < 1.5)) {
         // wet glass catching the sky
         float fres = pow(1.0 - abs(dot(normalize(cameraPosition - vWorld), vWorldN)), 2.0);
         float smear = 0.4 + 0.9 * noise2(face * vec2(0.5, 0.22));

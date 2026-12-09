@@ -35,6 +35,6 @@ export function run(kind, lot) {
     return out;
   }
   if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush, [lot.cam, ...(lot.clear || [])].filter(Boolean));
-  const { meshes, collision } = buildTower(lot);
-  return { meshes, collision, grid: gridData(collision) };
+  const { meshes, collision, vines } = buildTower(lot);
+  return { meshes, collision, grid: gridData(collision), vines };
 }

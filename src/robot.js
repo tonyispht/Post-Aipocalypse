@@ -463,7 +463,16 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
     get dormant() { return !life || eye < 0.05; },
     reset(world) {
       map = makeMap(world.lots, world.cells);
-      let start = { x: PITCH / 2 + 1.5, z: 3 };
+      // somewhere different on the streets of each city (seeded, so the same city puts it in the same place)
+      let start = { x: PITCH / 2 + 1.5, z: 3 }, h = (world.seed * 2654435761) >>> 0;
+      const rand = () => ((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296);
+      for (let i = 0; i < 300; i++) {
+        const street = (Math.floor(rand() * 4) - 1.5) * PITCH, along = (rand() * 2 - 1) * (EDGE - 8), off = (rand() * 2 - 1) * 3;
+        const ns = rand() < 0.5, x = ns ? street + off : along, z = ns ? along : street + off;
+        if (Math.hypot(x - PITCH / 2, z - 14) < 10 || !map.free(x, z)) continue;
+        start = { x, z };
+        break;
+      }
       for (let r = 0; r < 20 && !map.free(start.x, start.z); r++) start = { x: PITCH / 2 + (r % 2 ? 1 : -1) * r * 0.5, z: 3 - r * 0.3 };
       pos.set(start.x, 0, start.z);
       yaw = 0.25; angle = 0; eye = eyeWanted = 0; mood = '';

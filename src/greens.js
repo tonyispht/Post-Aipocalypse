@@ -349,7 +349,7 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     park(x, z, yaw);
   }
 
-  // the one motorcycle on its stand, by where you start
+  // the one motorcycle on its stand, somewhere different on the streets of each city
   const bikes = [];
   const stand = (x, z, yaw) => {
     const bike = new THREE.Mesh(wrecks.bike.far, wrecks.bike.material);
@@ -361,7 +361,18 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     bikes.push(bike);
     for (const k of [-0.65, 0, 0.65]) colliders.push({ x: x + Math.sin(yaw) * k, z: z + Math.cos(yaw) * k, r: 0.42, h: 1.2 });
   };
-  stand(PITCH / 2 - 2.6, 7.5, 2.35);
+  {
+    const br = makeRng(world, 'bike');
+    let spot = [PITCH / 2 - 2.6, 7.5, 2.35];
+    for (let i = 0; i < 200; i++) {
+      const along = br.range(-EDGE + 8, EDGE - 8), street = (br.int(0, 3) - 1.5) * PITCH, lane = street + (br() < 0.5 ? -4.2 : 4.2);
+      const ns = br() < 0.5, x = ns ? lane : along, z = ns ? along : lane;
+      if (Math.hypot(x - PITCH / 2, z - 14) < 6 || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 3.5)) continue;
+      spot = [x, z, (ns ? 0 : Math.PI / 2) + br.range(-0.7, 0.7) + (br() < 0.5 ? Math.PI : 0)];
+      break;
+    }
+    stand(...spot);
+  }
 
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
   const rocks = new THREE.InstancedMesh(rockShape, weathered(new THREE.MeshLambertMaterial({ color: '#77766a', flatShading: true }), '0.0'), rubble.length);

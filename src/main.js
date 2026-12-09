@@ -52,6 +52,7 @@ const hemi = new THREE.HemisphereLight('#ffffff', '#222211', 1);
 const sun = new THREE.DirectionalLight('#ffffff', 1);
 sun.position.copy(SUN);
 const torch = new THREE.PointLight('#ffd9ad', 0, 16, 1.2);
+const TORCH_IN = new THREE.Color('#cfdcc6'), TORCH_OUT = new THREE.Color('#ffd9ad');
 const lampLights = Array.from({ length: 8 }, () => new THREE.PointLight('#ffab52', 0, 19, 1.35));
 const fireLight = new THREE.PointLight('#ff8a3a', 0, 22, 1.5); // made now so the shader never has to be rebuilt
 scene.add(hemi, sun, torch, fireLight, ...lampLights);
@@ -731,6 +732,7 @@ function frame(now) {
   if (QUALITY[quality].ultra) scatterLight();
   torch.position.copy(camera.position);
   torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * 0.8, 5, dt);
+  torch.color.lerp(indoors ? TORCH_IN : TORCH_OUT, Math.min(1, dt * 4)); // a cool, grey-green light in the abandoned rooms
 
   trail.update(dt, f, mx, mz);
   robot.watch(world.cameras.list.some((c) => c.seen > 0), phase === 'play');

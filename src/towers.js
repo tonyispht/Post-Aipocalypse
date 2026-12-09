@@ -135,7 +135,7 @@ export class Towers {
     const key = `${JSON.stringify(mat)}${vertexColors}`;
     let m = this.materials.get(key);
     if (!m) {
-      const kind = mat.slot === 'glassLit' ? '1.0' : mat.slot === 'glow' ? '2.0' : mat.slot === 'glass' ? '3.0' : '0.0';
+      const kind = mat.slot === 'glassLit' ? '1.0' : mat.slot === 'glow' ? '2.0' : mat.slot === 'glass' ? '3.0' : mat.slot === 'interior' || mat.slot === 'floor' || mat.slot === 'ceiling' ? '4.0' : mat.slot === 'props' ? '5.0' : '0.0';
       m = new THREE.MeshLambertMaterial({ color: mat.color, vertexColors, map: mat.map ? this.textures[mat.map] : null });
       if (mat.double) m.side = THREE.DoubleSide;
       if (mat.slot === 'glassLit') { m.transparent = true; m.depthWrite = false; } // clear from inside, see materials.js
@@ -156,6 +156,11 @@ export class Towers {
       if (m.col) g.setAttribute('color', new THREE.BufferAttribute(m.col, 3));
       g.setIndex(new THREE.BufferAttribute(m.index, 1));
       group.add(new THREE.Mesh(g, this.material(m.mat, Boolean(m.col))));
+    }
+    if (r.vines) { // ivy hanging through the broken ceilings, dead leaves on the floors (positions are already in tower space)
+      const vines = leafMesh(r.vines, this.leaves);
+      vines.userData.total = vines.count;
+      group.add(vines);
     }
     const { lot } = e;
     this.place(group, lot);
