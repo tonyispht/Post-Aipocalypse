@@ -464,6 +464,7 @@ function everySoOften() {
   world.scatter.focus(f.x, f.z, [14, 22, 30, 45][quality]);
   world.wilds.focus(f.x, f.z, [14, 22, 30, 45][quality]);
   world.swamp.update(f.x, f.z);
+  world.ground.mesh.position.set(Math.round(f.x / 64) * 64, 0, Math.round(f.z / 64) * 64); // the ground (shaded by world position) travels with you, so the road never runs off its edge
   world.wilds.update(f.z);
   indoors = world.towers.inside(f.x, f.z);
   if (indoors) { const l = indoors.lot; U.inside.value.set(l.x - l.w / 2 - 0.7, l.z - l.d / 2 - 0.7, l.x + l.w / 2 + 0.7, l.z + l.d / 2 + 0.7); } else U.inside.value.set(0, 0, 0, 0);
