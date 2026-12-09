@@ -100,9 +100,11 @@ export function makeAudio() {
       if (Math.random() < dt * (7 + level * 14)) burst(1200 + Math.random() * 2800, 3 + Math.random() * 4, 0.05 * level + 0.01, 0.02 + Math.random() * 0.05);
       if (Math.random() < dt * 2.2) burst(220 + Math.random() * 160, 0.8, 0.035 * level, 0.28);
     },
+    /** a water drop: a tiny wet splash with a very quick upward 'plip' (a real drop's bubble), not a held tone */
     drip(distance) {
-      const f = 900 + Math.random() * 900;
-      tone(f, f * 1.7, 0.05 / (1 + distance * 0.35), 0.09);
+      const k = 1 / (1 + distance * 0.35), f = 380 + Math.random() * 320;
+      burst(1400 + Math.random() * 1200, 1.1, 0.03 * k, 0.045, 'bandpass');
+      tone(f, f * (2.2 + Math.random() * 0.8), 0.022 * k, 0.03, 0.006);
     },
     flush() { for (let i = 0; i < 14; i++) burst(500 + Math.random() * 600, 1, 0.12, 0.07, 'bandpass', i * 0.065 + Math.random() * 0.03); },
     update(dt, lampDistance, power, indoors) {
@@ -113,7 +115,8 @@ export function makeAudio() {
       if (chirpAt < 0 && !indoors) {
         chirpAt = 2 + Math.random() * 8;
         const base = 1800 + Math.random() * 1600, n = 2 + Math.floor(Math.random() * 4), quiet = 0.012 + Math.random() * 0.025;
-        for (let i = 0; i < n; i++) tone(base * (1 + Math.random() * 0.25), base * (0.8 + Math.random() * 0.6), quiet, 0.09, i * 0.14);
+        // quick falling twitters with a little variation, so they read as birds rather than electronic beeps
+        for (let i = 0; i < n; i++) { const f = base * (1 + Math.random() * 0.2); tone(f * 1.25, f * 0.7, quiet, 0.05 + Math.random() * 0.03, i * (0.09 + Math.random() * 0.08)); }
       }
     },
   };

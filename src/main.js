@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, installFog, fogUniforms, leafAtlas, softDot, SUN, NOISE_GLSL } from './shared.js';
+import { U, installFog, fogUniforms, leafAtlas, softDot, SUN, NOISE_GLSL, FRIENDLY } from './shared.js';
 import { makeLots, PITCH, EDGE } from './lots.js';
 import { Jobs, Towers } from './towers.js';
 import { leafMaterial } from './materials.js';
@@ -489,7 +489,7 @@ function everySoOften() {
 
 // what the Ultra fog catches: the nearest street lamps and the robot's eye
 let glowing = [];
-const AMBER = new THREE.Vector3(1.0, 0.6, 0.25), RED = new THREE.Vector3(1.0, 0.08, 0.03);
+const AMBER = new THREE.Vector3(1.0, 0.6, 0.25), RED = new THREE.Vector3(1.0, 0.08, 0.03), CYAN = new THREE.Vector3(0.1, 0.75, 1.0);
 function scatterLight() {
   const { lamps, colours } = post.ultra;
   for (let i = 0; i < GLOWS - 1; i++) {
@@ -500,7 +500,7 @@ function scatterLight() {
   }
   const eye = robot.light;
   lamps[GLOWS - 1].set(eye.position.x, eye.position.y, eye.position.z, eye.intensity * 0.22);
-  colours[GLOWS - 1].copy(RED);
+  colours[GLOWS - 1].copy(FRIENDLY ? CYAN : RED);
 }
 const lampPower = (at) => {
   const reached = THREE.MathUtils.clamp((U.power.value - Math.hypot(at.hx - U.origin.value.x, at.hz - U.origin.value.y) - 20) / 8, 0, 1);

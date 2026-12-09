@@ -3,6 +3,7 @@
 // on their struts like a flower. Every pose is computed here: the clips below have the names and lengths robot.js
 // expects, and a small mixer blends them the way it blends three.js animation actions.
 import * as THREE from 'three';
+import { FRIENDLY } from '../shared.js';
 import { box, cyl, ball, ring, paint, merge, canvasTexture, grime, reseed, place } from './kit.js';
 
 export const R = 0.665;
@@ -211,7 +212,7 @@ export function buildSphereBot() {
   const map = shellTexture();
   const metal = new THREE.MeshStandardMaterial({ name: 'Metal', vertexColors: true, map, roughness: 0.62, metalness: 0.45, side: THREE.DoubleSide });
   const dark = new THREE.MeshStandardMaterial({ name: 'Joints', vertexColors: true, roughness: 0.5, metalness: 0.8 });
-  const glow = new THREE.MeshStandardMaterial({ name: 'Material_002', color: '#3a0703', emissive: '#ff2a10', emissiveIntensity: 0.1, roughness: 0.3, metalness: 0.2 });
+  const glow = new THREE.MeshStandardMaterial({ name: 'Material_002', color: FRIENDLY ? '#03303a' : '#3a0703', emissive: FRIENDLY ? '#22d4ff' : '#ff2a10', emissiveIntensity: 0.1, roughness: 0.3, metalness: 0.2 });
 
   const root = new THREE.Group();
   const coreG = new THREE.Group(), dome = new THREE.Group(), lower = new THREE.Group();

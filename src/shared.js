@@ -2,6 +2,10 @@
 import * as THREE from 'three';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 
+// For now the sphere bot is friendly: touching it wakes it, it chirps, glows cyan and tags along behind you, opening up to look
+// around when you stop. It never sounds the alarm or catches you (the guard code and the prison stay for later).
+export const FRIENDLY = true;
+
 export const SUN = new THREE.Vector3(-0.15, 0.42, -0.9).normalize();
 
 export const U = {

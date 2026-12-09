@@ -3,6 +3,7 @@
 // The ball, its legs and its petals are built in code (src/models/robot-model.js), and so are its animations.
 import * as THREE from 'three';
 import { buildSphereBot } from './models/robot-model.js';
+import { FRIENDLY } from './shared.js';
 import { U } from './shared.js';
 import { EDGE, PITCH } from './lots.js';
 
@@ -140,8 +141,8 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
   group.add(spin);
   group.rotation.order = 'YXZ';
 
-  const light = new THREE.PointLight('#ff3b24', 0, 8, 1.4);
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: new THREE.Color(1.6, 0.12, 0.05), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  const light = new THREE.PointLight(FRIENDLY ? '#4fd8ff' : '#ff3b24', 0, 8, 1.4);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: FRIENDLY ? new THREE.Color(0.15, 0.95, 1.6) : new THREE.Color(1.6, 0.12, 0.05), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
   glow.scale.setScalar(0.55);
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: dot, color: '#000000', transparent: true, depthWrite: false, opacity: 0.7 }));
   shadow.layers.set(1);
@@ -330,7 +331,7 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
     for (;;) {
       if (armed) rest = Math.max(0, rest - dt);
       const touching = Math.hypot(player.x - pos.x, player.z - pos.z) < TOUCH && Math.abs(player.y - pos.y) < 1.6;
-      if (armed && rest <= 0 && (watched || touching)) return;
+      if (armed && rest <= 0 && (touching || (!FRIENDLY && watched))) return;
       yield;
     }
   }
@@ -375,6 +376,41 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
       yield;
     }
   }
+  /** friendly: a happy chirp and a wiggle instead of the alarm */
+  function* greet() {
+    eyeWanted = 1;
+    mood = 'alert';
+    sound('beep', pos);
+    for (let s = 0; s < 1.1; s += dt) { angle = Math.sin(s * 14) * 0.06 * (1 - s / 1.1); yield; }
+    angle = 0;
+    mood = '';
+  }
+  /** friendly: rolls after you and stops a couple of metres short. 'idle' when you've stood still a while, 'lost' when you're far off. */
+  function* tagAlong() {
+    let replan = 0, way = null, speed = 0, still = 0;
+    const lx = player.x, lz = player.z, last = { x: lx, z: lz };
+    mood = 'roll';
+    cut(ROLL, 0);
+    for (;;) {
+      const d = Math.hypot(player.x - pos.x, player.z - pos.z);
+      if (d > 60) return 'lost';
+      const walking = Math.hypot(player.x - last.x, player.z - last.z) > 0.5;
+      if (walking) { last.x = player.x; last.z = player.z; still = 0; } else still += dt;
+      if (d < 3.2 && still > 4) return 'idle';
+      replan -= dt;
+      if (replan <= 0) {
+        replan = 0.5;
+        const goal = d > 2.6 && snap(player.x, player.z), path = goal && map.path(pos, goal);
+        way = path && path.length > 1 ? { path, i: 1 } : null;
+      }
+      const want = d < 2.6 ? 0 : Math.min(CHASE, 1 + (d - 2.6) * 0.8);
+      speed = THREE.MathUtils.damp(speed, want, 3, dt);
+      const x = pos.x, z = pos.z;
+      if (way && d > 2.6) follow(way, speed, 6, true);
+      angle += Math.hypot(pos.x - x, pos.z - z) / R;
+      yield;
+    }
+  }
   /** rocks back upright, so it always stops with the same side up */
   function* settle() {
     const rest0 = Math.round(angle / (2 * Math.PI)) * 2 * Math.PI, from = angle - rest0;
@@ -382,7 +418,21 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
     angle = 0;
     mood = '';
   }
+  function* friend() {
+    for (;;) {
+      yield* dormant();
+      yield* greet();
+      for (;;) {
+        const result = yield* tagAlong();
+        yield* settle();
+        if (result === 'lost') break;
+        yield* search(false); // you stopped: it opens up and has a look around, then rolls on after you
+      }
+      rest = 3;
+    }
+  }
   function* live() {
+    if (FRIENDLY) { yield* friend(); return; }
     for (;;) {
       yield* dormant();
       yield* wake();
@@ -419,7 +469,7 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
       yaw = 0.25; angle = 0; eye = eyeWanted = 0; mood = '';
       visited.clear();
       life = null;
-      rest = 25; // a long grace after the city appears
+      rest = FRIENDLY ? 0 : 25; // a long grace after the city appears (not needed when it's friendly)
       if (mixer) cut(ROLL, 0, 0);
     },
     /** for tests: run one behaviour now */
@@ -487,7 +537,7 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }
         else if (stepped > (mood === 'run' ? 0.5 : 0.16)) { stepped = 0; sound('tick', pos); }
         if (stepped > 1.2) { stepped = 0; ripple(pos.x, pos.z); }
       }
-      if (mood === 'search' && (sinceBeep -= dt) < 0) { sinceBeep = 1.6 + rng() * 3; sound('beep', pos); }
+      if (!FRIENDLY && mood === 'search' && (sinceBeep -= dt) < 0) { sinceBeep = 1.6 + rng() * 3; sound('beep', pos); }
     },
   };
 }
