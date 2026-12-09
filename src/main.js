@@ -454,7 +454,7 @@ canvas.addEventListener('pointercancel', lift);
 
 // ---- loop ----
 const robotTarget = new THREE.Vector3();
-let last = performance.now(), slow = 1, walked = 0, bob = 0, bobAmp = 0, climbBob = 0, eye = EYE, indoors = null, lampNear = 99;
+let last = performance.now(), slow = 1, walked = 0, bob = 0, bobAmp = 0, climbBob = 0, climbOff = 0, cnx = 0, cnz = 0, eye = EYE, indoors = null, lampNear = 99;
 let frames = 0, frameTime = 0;
 
 function everySoOften() {
@@ -666,7 +666,7 @@ function frame(now) {
     bump(f);
     // pushing forward into a wall of ivy grabs it
     if (playing && fwd > 0 && speed > 0) {
-      const bodies = world.towers.bodies(), blocked = Math.hypot(f.x - ox, f.z - oz) < speed * dt * 0.4;
+      const bodies = world.towers.bodies(), blocked = (f.x - ox) * -sin + (f.z - oz) * -cos < speed * dt * 0.4; // little progress into the wall, even if sliding along it
       if (blocked && climber.tryGrab(f, -sin, -cos, player, bodies)) { /* hanging on the wall */ }
       else if ((blocked || climber.atEdge(f, -sin, -cos, bodies)) && climber.tryDescend(f, -sin, -cos, player, bodies)) yaw = Math.atan2(climber.nx, climber.nz); // swung over the edge: now facing the wall
     }
@@ -693,10 +693,10 @@ function frame(now) {
   if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
   const sway = Math.sin(bob) * 0.024 * bobAmp;
   let bx = f.x + rx * sway, bz = f.z + rz * sway, by = eye - Math.abs(Math.sin(bob)) * 0.06 * bobAmp;
-  if (climber.on) { // hand over hand, and out from the wall to look around when you stop
-    by += Math.sin(climbBob * Math.PI) * 0.035;
-    bx += climber.nx * climber.lean * 0.55; bz += climber.nz * climber.lean * 0.55;
-  }
+  // on the ivy the eye sits well out from the wall so the vines don't fill the screen; lean out further to look around
+  if (climber.on) { cnx = climber.nx; cnz = climber.nz; by += Math.sin(climbBob * Math.PI) * 0.035; }
+  climbOff = THREE.MathUtils.damp(climbOff, climber.on ? 0.6 + climber.lean * 0.5 : 0, 6, dt);
+  bx += cnx * climbOff; bz += cnz * climbOff;
   camera.position.set(bx, by, bz);
   camera.rotation.set(pitch + Math.sin(bob * 2) * 0.004 * bobAmp, yaw, sway * -0.22);
   // during the story the view drifts slowly down the dark street
@@ -762,7 +762,7 @@ build(Number(fromLink?.[1] || store.get('afterlight-seed')) || 2371);
 requestAnimationFrame(frame);
 
 window.__game = {
-  get world() { return world; }, roadX, player, renderer, U, robot, feeds, prison, imprison, sleep, get jail() { return jail; }, get camera() { return camera; },
+  get world() { return world; }, roadX, player, climber, renderer, U, robot, feeds, prison, imprison, sleep, get jail() { return jail; }, get camera() { return camera; },
   bikes() { return world.root.children.filter((o) => o.material === wrecks.bike.material).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   cars() { return world.root.children.filter((o) => o.geometry === wrecks.near || o.geometry === wrecks.far).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   look(y, p) { yaw = y; pitch = p; },

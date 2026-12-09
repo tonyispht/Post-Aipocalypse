@@ -68,7 +68,7 @@ export class Climber {
   /** Ivy within reach of the body at feet position f, looking along (dx, dz). Returns [nx, nz] or null. */
   probe(f, dx, dz) {
     let nx = 0, nz = 0, n = 0;
-    for (const d of [0.35, 0.7, 1.05]) for (const h of [0.5, 1.1, 1.6]) {
+    for (const d of [0, 0.2, 0.45, 0.8]) for (const h of [0.5, 1.1, 1.6]) { // from your own spot: pressed to the wall, the ivy hangs inside your reach
       const c = this.grid.at(f.x + dx * d, f.y + h, f.z + dz * d);
       if (c) { nx += c[0]; nz += c[1]; n += c[2]; }
     }
