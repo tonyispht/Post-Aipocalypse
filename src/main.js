@@ -171,7 +171,7 @@ function build(seed) {
   const grass = makeGrass(root, mask, seed);
   const skyline = makeSkyline(root, seed);
   const birds = makeBirds(root, seed);
-  const air = makeAir(root, dot, (d) => audio.drip(d), ground.uniforms.ripples.value);
+  const air = makeAir(root, dot, () => {}, ground.uniforms.ripples.value); // drops still make ripples, but no sound
   const towers = new Towers(root, lots, jobs, leaves);
   const cameras = new Cameras(root, lots.filter((l) => l.cam).map((l) => l.cam), skyEnv);
   const solids = new Solids();
