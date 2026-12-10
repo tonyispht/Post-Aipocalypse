@@ -1,6 +1,6 @@
 // A moving window of the swamp map, as a texture for the ground shader (the swamps are a function, not a picture, so this is made as you go).
 import * as THREE from 'three';
-import { swampAt } from './forestmap.js';
+import { swampAt, beyond } from './forestmap.js';
 
 const N = 256, STEP = 16;
 export function makeSwampMap() {
@@ -23,8 +23,8 @@ export function makeSwampMap() {
   };
   return {
     uniforms,
-    /** Remake the window when you have walked a fair way from its middle. Only worth doing south of the city. */
-    update(px, pz) { if (pz > 20 && Math.max(Math.abs(px - cx), Math.abs(pz - cz)) > 56) rebuild(px, pz); },
+    /** Remake the window when you have walked a fair way from its middle. Only worth doing outside the city. */
+    update(px, pz) { if (beyond(px, pz) > -30 && Math.max(Math.abs(px - cx), Math.abs(pz - cz)) > 56) rebuild(px, pz); },
     /** water depth at a point, from the same function the picture is made from */
     at: swampAt,
     reset() { cx = cz = 1e9; origin.set(1e9, 1e9); data.fill(0); texture.needsUpdate = true; },

@@ -60,8 +60,9 @@ export function makeMask(world, lots) {
   texture.needsUpdate = true;
   const at = (x, z, c) => {
     const i = Math.floor((x + SIZE / 2) / cell), j = Math.floor((z + SIZE / 2) / cell);
-    if (z > EDGE - 6 && c === 0) return forestGrass(x, z); // south of the city: the forest
-    if (z > EDGE + 40 && c === 1) return swampAt(x, z); // and its swamps
+    const out = Math.max(Math.abs(x), Math.abs(z)) - EDGE;
+    if (out > -6 && c === 0) return forestGrass(x, z); // outside the city: the jungle
+    if (out > 40 && c === 1) return swampAt(x, z); // and its swamps
     return i < 0 || j < 0 || i >= RES || j >= RES ? 0 : data[(j * RES + i) * 4 + c] / 255;
   };
   return { texture, grass: (x, z) => at(x, z, 0), puddle: (x, z) => at(x, z, 1) };
@@ -103,13 +104,14 @@ export function makeGround(mask, swamp) {
         vec4 m = texture2D(mask, w / ${SIZE.toFixed(1)} + 0.5);
         vec2 q = mod(w + P * 0.5, P) - P * 0.5, a = abs(q);
         float side = max(a.x, a.y);
-        float forest = smoothstep(EDGE - 6.0, EDGE + 18.0, w.y);
+        float out = max(abs(w.x), abs(w.y)) - EDGE; // metres outside the city, every side
+        float forest = smoothstep(-6.0, 18.0, out);
         // the road out of the city: the same wet asphalt as the streets, along a bending line
         float roadDx = w.x - roadX(w.y), roadSl = roadSlope(w.y);
         float dperp = abs(roadDx) / sqrt(1.0 + roadSl * roadSl);
         float onRoad = (1.0 - smoothstep(${ROAD_HALF.toFixed(2)} - 0.2, ${ROAD_HALF.toFixed(2)} + 0.25, dperp)) * smoothstep(EDGE - 4.0, EDGE + 3.0, w.y);
         float sw = texture2D(swamp, (w - swOrigin) / swSize).r;
-        sw = smoothstep(0.3, 0.62, sw + (noise2(w * 1.3) - 0.5) * 0.22) * step(0.001, sw) * step(EDGE + 45.0, w.y) * (1.0 - onRoad);
+        sw = smoothstep(0.3, 0.62, sw + (noise2(w * 1.3) - 0.5) * 0.22) * step(0.001, sw) * step(45.0, out) * (1.0 - onRoad);
         bool cityStreet = side > B * 0.5 + 2.5 && forest < 0.5;
         bool street = cityStreet || onRoad > 0.5;
         float grit = noise2(w * 9.0), blotch = noise2(w * 0.9);
@@ -135,7 +137,7 @@ export function makeGround(mask, swamp) {
         float green = smoothstep(0.02, 0.45, m.r + (grit - 0.5) * 0.25 + crack * 0.4 + smoothstep(0.62, 0.85, m.b) * 0.3);
         green = max(green, forest * smoothstep(0.1, 0.5, 0.78 + (blotch - 0.5) * 0.6)); // forest floor: moss and leaf mould, with bare earth in patches
         // the road is taken back from its edges, and more the further it runs from the city
-        float far = clamp((w.y - EDGE) / 900.0, 0.0, 1.0);
+        float far = clamp(out / 900.0, 0.0, 1.0);
         float takeRoad = smoothstep(0.5, 0.9, far * 0.5 + smoothstep(0.45, 1.0, dperp / ${ROAD_HALF.toFixed(2)}) * 0.7 + (noise2(w * 0.8) - 0.5) * 0.9 + crack * 0.2 - 0.12);
         green = mix(green, takeRoad, onRoad);
         green *= 1.0 - sw;

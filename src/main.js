@@ -14,7 +14,7 @@ import { makeProps } from './props.js';
 import { makeSignKit } from './forest.js';
 import { makeWilds } from './wilds.js';
 import { makeSwampMap } from './swamp.js';
-import { FOREST_HALF, roadX, setForestSeed, swampAt } from './forestmap.js';
+import { roadX, setForestSeed, swampAt } from './forestmap.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -213,15 +213,7 @@ function bump(p) {
   }
   const rx = p.x - robot.pos.x, rz = p.z - robot.pos.z, rd = Math.hypot(rx, rz);
   if (p.y < 1.4 && rd < 0.95 && rd > 1e-4) { p.x += (rx / rd) * (0.95 - rd); p.z += (rz / rd) * (0.95 - rd); }
-  // the district's walls, except where the road leaves it: south along the road you can walk out into the forest
-  if (p.z > EDGE) {
-    const cx = roadX(p.z);
-    if (Math.abs(p.x - cx) > FOREST_HALF || p.x < -EDGE || p.x > EDGE + FOREST_HALF) p.z = Math.min(p.z, EDGE);
-    else p.x = THREE.MathUtils.clamp(p.x, cx - FOREST_HALF, cx + FOREST_HALF);
-  } else {
-    p.x = THREE.MathUtils.clamp(p.x, -EDGE, EDGE);
-    p.z = Math.max(p.z, -EDGE);
-  }
+  // no walls: the jungle goes on forever on every side
 }
 
 // ---- graphics quality ----
@@ -357,6 +349,15 @@ const root = document.documentElement;
 const enter = root.requestFullscreen || root.webkitRequestFullscreen;
 const leave = document.exitFullscreen || document.webkitExitFullscreen;
 $('full').hidden = !enter || !(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+// fullscreen on its own: browsers only allow it from a tap or key, so the first one goes fullscreen (and turns a phone sideways)
+const autoFull = async (e) => {
+  if (e?.target?.closest?.('#full')) return; // that button does it itself
+  removeEventListener('pointerdown', autoFull, true); removeEventListener('touchend', autoFull, true); removeEventListener('keydown', autoFull, true);
+  if (!enter || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { await enter.call(root); } catch { return; }
+  try { await screen.orientation?.lock?.('landscape'); } catch { /* not every device allows it */ }
+};
+addEventListener('pointerdown', autoFull, true); addEventListener('touchend', autoFull, true); addEventListener('keydown', autoFull, true);
 $('full').onclick = async () => {
   try { await ((document.fullscreenElement || document.webkitFullscreenElement) ? leave.call(document) : enter.call(root)); } catch { /* the frame refused */ }
 };
@@ -468,7 +469,7 @@ function everySoOften() {
   world.wilds.focus(f.x, f.z, [14, 22, 30, 45][quality]);
   world.swamp.update(f.x, f.z);
   world.ground.mesh.position.set(Math.round(f.x / 64) * 64, 0, Math.round(f.z / 64) * 64); // the ground (shaded by world position) travels with you, so the road never runs off its edge
-  world.wilds.update(f.z);
+  world.wilds.update(f.x, f.z);
   indoors = world.towers.inside(f.x, f.z);
   if (indoors) { const l = indoors.lot; U.inside.value.set(l.x - l.w / 2 - 0.7, l.z - l.d / 2 - 0.7, l.x + l.w / 2 + 0.7, l.z + l.d / 2 + 0.7); } else U.inside.value.set(0, 0, 0, 0);
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
@@ -486,7 +487,7 @@ function everySoOften() {
     const floor = Math.max(1, Math.min(c.floors.count, Math.floor((f.y - c.floors.foundation + 0.4) / c.floors.height) + 1));
     found.add(indoors.lot.key);
     $('title').textContent = `Floor ${floor} of ${c.floors.count}`;
-  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE - 3 && !(f.z > 0 && Math.abs(f.x - roadX(f.z)) < FOREST_HALF - 3) ? 'The jungle bars the way' : 'The Overgrown District';
+  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE + 4 ? (f.z > EDGE && Math.abs(f.x - roadX(f.z)) < 8 ? 'The Old Road' : 'The Jungle') : 'The Overgrown District';
   $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.length} towers entered` : ''}`;
 }
 

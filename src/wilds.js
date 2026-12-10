@@ -1,18 +1,20 @@
-// The forest along the road, made as you walk: the world is cut into 48 m lengths of road, and the few lengths around you are built
-// (trees, reeds, rocks, wrecks, signs, grass) from dice seeded by the length's number, so the same place always comes out the same and the road never ends.
+// The endless jungle round the city, made as you walk: the world outside the city is cut into 50 m squares, and the squares around you
+// are built (trees, lianas, giant ferns, undergrowth, reeds, rocks, grass, and the wrecks and signs where the road runs through) from dice
+// seeded by the square's number, so the same place always comes out the same, in every direction, forever.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { EDGE } from './lots.js';
-import { ROAD_HALF, FOREST_HALF, roadX, roadYaw, depth, swampAt } from './forestmap.js';
+import { ROAD_HALF, roadX, roadYaw, depth, swampAt, beyond, roadDist } from './forestmap.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
 import { tint } from './greens.js';
 import { SCALE } from './wrecks.js';
 import { SIGN_KINDS } from './forest.js';
 
-const CH = 48;            // metres of road per length
-const BEHIND = 1, AHEAD = 2;
+const CH = 50;            // metres per jungle square (a multiple of the grass's 10 m)
+const RING = 1;           // squares built each way round the one you are in (3 x 3)
+const CITY_GRASS = Math.ceil(EDGE / 10); // the city's own grass covers 10 m cells -CITY_GRASS..CITY_GRASS-1 each way
 
 export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
   const live = new Map();
@@ -28,9 +30,10 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     return false;
   };
 
-  function build(k) {
-    const rng = makeRng(seed, `wild:${k}`);
-    const z0 = EDGE + k * CH, z1 = z0 + CH;
+  function build(i, j) {
+    const rng = makeRng(seed, `jungle:${i}:${j}`);
+    const x0 = i * CH, x1 = x0 + CH, z0 = j * CH, z1 = z0 + CH;
+    const wild = (x, z) => beyond(x, z) > 1.5; // nothing grows inside the city from here (greens.js does the city)
     const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [];
     const own = (c) => { colliders.push(c); addCollider(c); };
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
@@ -71,29 +74,41 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     };
     const at = (z) => { const cx = roadX(z), ry = roadYaw(z); return (off) => [cx + Math.cos(ry) * off, z - Math.sin(ry) * off]; };
 
-    // undergrowth: thick and tall in the dry, reeds where the water begins
-    for (let i = 0; i < 380; i++) {
-      const z = rng.range(z0, z1), t = depth(z), x = roadX(z) + rng.range(-FOREST_HALF - 8, FOREST_HALF + 8), off = Math.abs(x - roadX(z)), sw = swampAt(x, z);
+    // undergrowth: thick and tall in the dry, giant ferns and broad leaves, reeds where the water begins
+    for (let n = 0; n < 300; n++) {
+      const x = rng.range(x0, x1), z = rng.range(z0, z1);
+      if (!wild(x, z)) continue;
+      const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 14);
       if (sw > 0.55) continue;
       if (off < ROAD_HALF + 0.4 && rng() > 0.05 + 0.3 * t) continue; // a few have crept onto the tarmac
-      if (rng() > 0.4 + 0.6 * t) continue;
+      if (rng() > (0.5 + 0.5 * t) * (0.45 + 0.55 * edge)) continue;
       if (sw > 0.12) { shrub(x, z, rng.range(0.7, 1.5), TILE.fern); continue; }
-      shrub(x, z, rng.range(0.4, 1.3) * (1 + t * 0.9) * (off < ROAD_HALF + 0.4 ? 0.6 : 1) * (rng() < 0.06 ? 1.8 : 1));
+      const giant = rng() < 0.12;
+      shrub(x, z, (giant ? rng.range(1.8, 3) : rng.range(0.5, 1.4) * (1 + t * 0.8)) * (off < ROAD_HALF + 0.4 ? 0.6 : 1), giant ? (rng() < 0.6 ? TILE.broad : TILE.fern) : undefined);
     }
-    // trees, closing in with distance, and a solid wall at the sides
+    // trees: a jungle that closes in the further you go, kept back from the road
     let grown = 0;
-    for (let i = 0; i < 700 && grown < 60; i++) {
-      const z = rng.range(z0, z1), t = depth(z), x = roadX(z) + rng.range(-FOREST_HALF - 10, FOREST_HALF + 10), off = Math.abs(x - roadX(z)), sw = swampAt(x, z);
+    for (let n = 0; n < 260 && grown < 30; n++) {
+      const x = rng.range(x0, x1), z = rng.range(z0, z1);
+      if (!wild(x, z)) continue;
+      const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 20);
       if (off < ROAD_HALF + 1.2 + (1 - t) * 3.5 || sw > 0.5) continue;
-      if (off < FOREST_HALF - 8 && rng() > 0.14 + 0.86 * t) continue;
+      if (rng() > (0.42 + 0.58 * t) * (0.35 + 0.65 * edge)) continue;
       if (sw > 0.2 && rng() > 0.35) continue;
-      tree(x, z, rng.range(8, 14) * (1 + t * 0.45) * (sw > 0.2 ? 0.8 : 1));
+      if (crowded(x, z, 1.6)) continue;
+      const tall = rng.range(8, 15) * (1 + t * 0.45) * (sw > 0.2 ? 0.8 : 1);
+      tree(x, z, tall);
+      // lianas hanging from the canopy
+      for (let l = rng.int(1, 3); l > 0; l--) {
+        const a = rng() * 6.283, d = tall * rng.range(0.15, 0.35), lx = x + Math.cos(a) * d, lz = z + Math.sin(a) * d, top = tall * rng.range(0.6, 0.85), len = rng.range(2, top - 0.8);
+        for (let y = top; y > top - len; y -= 0.45) leaf(lx + Math.sin(y * 1.3) * 0.1, y, lz + Math.cos(y * 1.1) * 0.1, Math.cos(a + y), 0.05, Math.sin(a + y), 0.5, TILE.ivy, 0.95, 0.35);
+      }
       grown++;
     }
-    for (let i = 0; i < 36; i++) { // stones, root heaves and fallen masonry along the way
-      const z = rng.range(z0, z1), x = roadX(z) + rng.range(-FOREST_HALF, FOREST_HALF);
-      if (swampAt(x, z) > 0.5) continue;
-      rubble.push([x, z, rng.range(0.2, 0.9) * (1 + depth(z))]);
+    for (let n = 0; n < 16; n++) { // stones, root heaves and fallen masonry
+      const x = rng.range(x0, x1), z = rng.range(z0, z1);
+      if (!wild(x, z) || swampAt(x, z) > 0.5) continue;
+      rubble.push([x, z, rng.range(0.2, 0.9) * (1 + depth(x, z))]);
     }
 
     // old cars: in the lanes, across the road, in pile-ups and in the ditches
@@ -121,9 +136,13 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     };
     const put = (z, off, yaw) => {
       const [x, zz] = at(z)(off), sw = swampAt(x, zz);
-      if (sw > 0.85) return;
+      if (sw > 0.85 || !mine(x, zz)) return;
       park(x, zz, yaw, sw > 0.25 ? 0.15 + sw * 0.5 : 0);
     };
+    // the road (south of the city only): wrecks and signs, only along the stretch inside this square
+    const road = z1 > EDGE && (() => { for (let z = Math.max(z0, EDGE); z <= z1; z += 5) { const rx = roadX(z); if (rx > x0 - 10 && rx < x1 + 10) return true; } return false; })();
+    const mine = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1 && z > EDGE + 2;
+    if (road) {
     for (let z = z0 + rng.range(2, 10); z < z1; z += rng.range(11, 24)) {
       const lane = rng() < 0.5 ? -1 : 1;
       put(z, lane * rng.range(1.5, 2.6), roadYaw(z) + (lane < 0 ? 0 : Math.PI) + rng.range(-0.25, 0.25));
@@ -135,7 +154,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     // signs on the verges
     for (let z = z0 + rng.range(2, 12); z < z1; z += rng.range(14, 30)) {
       const side = rng() < 0.5 ? -1 : 1, [x, zz] = at(z)(side * (ROAD_HALF + rng.range(0.9, 2.2))), yaw = roadYaw(z), fate = rng();
-      if (swampAt(x, zz) > 0.3) continue;
+      if (swampAt(x, zz) > 0.3 || !mine(x, zz)) continue;
       const mesh = signs.make(rng.int(0, SIGN_KINDS - 1));
       const lean = fate < 0.55 ? rng.range(-0.06, 0.06) : fate < 0.88 ? rng.range(0.18, 0.5) * (rng() < 0.5 ? -1 : 1) : 1.45 * (rng() < 0.5 ? -1 : 1);
       mesh.position.set(x, fate >= 0.88 ? 0.12 : -0.05, zz);
@@ -143,6 +162,8 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
       root.add(mesh);
       standing.push(mesh);
       if (fate < 0.88) own({ x, z: zz, r: 0.12, h: 2.2 });
+    }
+
     }
 
     // put it all in the world
@@ -165,11 +186,12 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     }
     root.add(...meshes);
     const blades = [];
-    for (let cz = Math.floor(z0 / 10); cz < Math.floor(z1 / 10); cz++) {
-      const m = roadX((cz + 0.5) * 10);
-      for (let cx = Math.floor((m - 48) / 10); cx <= Math.floor((m + 48) / 10); cx++) { const g = grass.add(cx, cz); if (g) blades.push(g); }
+    for (let cz = z0 / 10; cz < z1 / 10; cz++) for (let cx = x0 / 10; cx < x1 / 10; cx++) {
+      if (cx >= -CITY_GRASS && cx < CITY_GRASS && cz >= -CITY_GRASS && cz < CITY_GRASS) continue; // the city's grass is already there
+      const g = grass.add(cx, cz);
+      if (g) blades.push(g);
     }
-    return { k, meshes, leafM, total: leafM.count, cars, standing, colliders, blades };
+    return { meshes, leafM, total: leafM.count, cars, standing, colliders, blades };
   }
 
   function drop(c) {
@@ -183,15 +205,22 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
   let density = 1;
   return {
     /** build the lengths ahead (one a call, so walking never stalls) and let go of those far behind */
-    update(z) {
-      const kc = Math.floor((z - EDGE) / CH);
-      for (const [k, c] of live) if (k < kc - BEHIND - 1 || k > kc + AHEAD + 2) { drop(c); live.delete(k); }
-      for (let k = Math.max(0, kc - BEHIND); k <= kc + AHEAD; k++) {
-        if (live.has(k) || k < 0) continue;
-        const c = build(k);
+    update(x, z) {
+      const ic = Math.floor(x / CH), jc = Math.floor(z / CH);
+      for (const [key, c] of live) if (Math.abs(c.i - ic) > RING + 1 || Math.abs(c.j - jc) > RING + 1) { drop(c); live.delete(key); }
+      // nearest first, one a call, so walking never stalls; squares wholly inside the city have nothing to build
+      let best = null, bd = 1e9;
+      for (let i = ic - RING; i <= ic + RING; i++) for (let j = jc - RING; j <= jc + RING; j++) {
+        if (live.has(`${i}:${j}`)) continue;
+        const far = Math.max(Math.abs(i * CH + CH / 2), Math.abs(j * CH + CH / 2)) - CH / 2;
+        if (far < EDGE - 40) continue;
+        const d = Math.hypot(i - ic, j - jc);
+        if (d < bd) { bd = d; best = [i, j]; }
+      }
+      if (best) {
+        const c = Object.assign(build(...best), { i: best[0], j: best[1] });
         c.leafM.count = Math.floor(c.total * density);
-        live.set(k, c);
-        break;
+        live.set(`${best[0]}:${best[1]}`, c);
       }
     },
     /** how many leaf cards to show (graphics level) */
@@ -204,8 +233,8 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
         car.visible = d < 95;
       }
     },
-    /** is this length of forest built yet? */
-    has(k) { return live.has(k); },
+    /** is this square of jungle built yet? */
+    has(i, j) { return live.has(`${i}:${j}`); },
     dispose() { for (const c of live.values()) drop(c); live.clear(); rockShape.dispose(); rockMaterial.dispose(); woodMaterial.dispose(); },
   };
 }

@@ -1,10 +1,10 @@
-// The road out of the city, and the forest and swamps around it, all as functions of (x, z): nothing is stored, so it can go on forever.
+// The road out of the city, and the endless jungle and swamps all round the city, as functions of (x, z): nothing is stored, so it goes on forever in every direction.
 // The road leaves by the street you start on (x = 37), runs south and wanders; the forest closes in and wet swamps open up the further you follow it.
 import { PITCH, EDGE } from './lots.js';
 
 export const ROAD_X = PITCH / 2;       // the street it grows out of
 export const ROAD_HALF = 4;            // 8 m wide
-export const FOREST_HALF = 62;         // how far either side of the road you can walk before it is a wall of trunks
+export const FOREST_HALF = 62;         // (old) half-width of the forest strip along the road; the jungle is now endless on every side
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -31,8 +31,12 @@ export const ROAD_GLSL = `
     return dk * sum + k * d;
   }`;
 
-/** How far into the forest this z is: 0 at the city's edge, 1 a kilometre on and beyond. */
-export const depth = (z) => Math.min(1, Math.max(0, (z - EDGE) / 900));
+/** Metres outside the city's square (negative inside). */
+export const beyond = (x, z) => Math.max(Math.abs(x), Math.abs(z)) - EDGE;
+/** How deep into the jungle a point is: 0 at the city's edge, 1 900 m out and beyond. */
+export const depth = (x, z) => Math.min(1, Math.max(0, beyond(x, z) / 900));
+/** Sideways distance from the road's middle line (the road only exists south of the city). */
+export const roadDist = (x, z) => (z > EDGE - 6 ? Math.abs(x - roadX(z)) : 1e9);
 
 /** The road's middle line. */
 export function roadX(z) {
@@ -47,20 +51,21 @@ const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - 
 
 /** Standing water, 0 (dry) to 1 (deep). The road itself is always a dry causeway. */
 export function swampAt(x, z) {
-  if (z < EDGE + 50) return 0;
-  const d = Math.abs(x - roadX(z)), g = SW;
+  const out = beyond(x, z);
+  if (out < 50) return 0;
+  const d = roadDist(x, z), g = SW;
   const n = vnoise(x / 52 + g, z / 52) * 0.58 + vnoise(x / 18, z / 18 + g) * 0.28 + vnoise(x / 6.5, z / 6.5) * 0.14;
-  return smooth(0.57, 0.7, n) * smooth(ROAD_HALF + 2.5, ROAD_HALF + 9, d) * smooth(EDGE + 50, EDGE + 170, z);
+  return smooth(0.57, 0.7, n) * smooth(ROAD_HALF + 2.5, ROAD_HALF + 9, d) * smooth(50, 170, out);
 }
 
 /** Grass density out here (the same numbers the blades and the ground shader read). */
 export function forestGrass(x, z) {
-  if (z <= EDGE - 6) return 0;
-  const t = depth(z), off = Math.abs(x - roadX(z));
-  if (off > FOREST_HALF + 12) return 0;
+  const out = beyond(x, z);
+  if (out <= -6) return 0;
+  const t = depth(x, z), off = roadDist(x, z);
   const n = vnoise(x / 6, z / 6) * 0.6 + vnoise(x / 1.7, z / 1.7) * 0.4;
   if (off < ROAD_HALF - 0.4) return Math.max(0, (n - 0.55) * 1.4 * (0.3 + t) + (off > ROAD_HALF - 1.4 ? 0.12 * t : 0)); // the carriageway: tufts in the cracks
-  const edgeIn = smooth(EDGE - 6, EDGE + 18, z); // the city's pavement gives way
+  const edgeIn = smooth(-6, 18, out); // the city's pavement gives way
   const dry = 1 - smooth(0.04, 0.3, swampAt(x, z));
   return Math.min(1, (0.42 + 0.5 * t + (n - 0.5) * 0.5) * edgeIn + (off < ROAD_HALF + 2 ? 0.1 : 0)) * dry;
 }

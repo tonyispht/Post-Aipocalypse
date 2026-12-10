@@ -162,7 +162,7 @@ export function makeGrass(root, mask, world) {
         const x = (cx + rng()) * CHUNK, z = (cz + rng()) * CHUNK;
         const g = mask.grass(x, z);
         if (g < 0.08 || rng() > g) continue;
-        spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * (z > EDGE ? 1 + 0.7 * depth(z) : 1) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
+        spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * (1 + 0.7 * depth(x, z)) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
       }
     };
     sow(rng, 850);
@@ -308,7 +308,7 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     for (const [x, z] of [[s, EDGE + 1.5], [s, -EDGE - 1.5], [EDGE + 1.5, s], [-EDGE - 1.5, s]]) {
       if (z > EDGE && Math.abs(x - ROAD_X) < 11) continue; // the road leaves here
       for (let i = 0; i < 3; i++) shrub(x + rng.range(-1.5, 1.5), z + rng.range(-1.5, 1.5), rng.range(1.8, 4.2));
-      rubble.push([x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.8, 2.6)]);
+      if (rng() < 0.3) rubble.push([x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.5, 1.7)]); // fallen masonry, with gaps to push through into the jungle
       if (rng() < 0.12) tree(x + Math.sign(x) * 2, z + Math.sign(z) * 2, rng.range(8, 14));
     }
   }
