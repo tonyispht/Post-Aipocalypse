@@ -269,7 +269,7 @@ let phase = 'title', page = 0, progress = 0, powerAt = null, clock = 0;
 
 function onProgress(k) {
   progress = k;
-  if (phase === 'title') $('begin').textContent = k < 1 ? `Growing the city… ${Math.round(k * 100)}%` : 'Begin';
+  if (phase === 'title') $('begin').textContent = k < 1 ? `Growing the city… ${Math.round(k * 100)}%` : loadSpot() ? 'Continue exploring' : 'Begin';
   if (phase === 'wait' && k >= 1) ignite();
   $('loading').hidden = !(phase === 'play' && k < 1);
   $('loading').textContent = `Growing the city… ${Math.round(k * 100)}%`;
@@ -282,6 +282,20 @@ function showPage() {
   el.classList.add('in');
   $('next').textContent = page === STORY.length - 1 ? '…clicked.' : 'Continue';
 }
+// ---- saved spot: once the player has set off exploring, reloading puts him back where he was ----
+const SPOT_KEY = 'postai-spot';
+const loadSpot = () => { try { const s = JSON.parse(store.get(SPOT_KEY)); return s && s.seed === world?.seed && [s.x, s.y, s.z, s.yaw].every(Number.isFinite) ? s : null; } catch { return null; } };
+const clearSpot = () => { try { localStorage.removeItem(SPOT_KEY); } catch { /* storage is blocked */ } };
+let spotLeft = false; // has he moved off the start this session?
+function saveSpot() {
+  if (!world || phase !== 'play' || jail || napping || climber.on || !player.onFloor) return;
+  const f = player.feet;
+  if (!spotLeft && Math.hypot(f.x - PITCH / 2, f.z - 14) < 4) return; // still standing at the start: nothing to save yet
+  spotLeft = true;
+  store.set(SPOT_KEY, JSON.stringify({ seed: world.seed, x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2), yaw: +yaw.toFixed(3) }));
+}
+addEventListener('pagehide', saveSpot);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
 function startStory() {
   audio.start();
   phase = 'story';
@@ -305,10 +319,13 @@ function ignite() {
   }
   phase = 'play';
   document.body.dataset.phase = 'play';
-  player.feet.set(PITCH / 2, 0, 14);
-  yaw = 0; pitch = 0.12;
+  const spot = loadSpot();
+  if (spot) { player.feet.set(spot.x, spot.y, spot.z); yaw = spot.yaw; spotLeft = true; }
+  else player.feet.set(PITCH / 2, 0, 14), yaw = 0;
+  player.vy = 0; pitch = 0.12; slow = 1;
   powerAt = clock + 1.2;
-  setTimeout(() => say('The grid is back on.', 'Something, somewhere, wants the lights.'), 5200);
+  if (spot) setTimeout(() => say('Back where you left off.', 'The lights are coming on again.'), 2600);
+  else setTimeout(() => say('The grid is back on.', 'Something, somewhere, wants the lights.'), 5200);
   $('help').classList.add('show');
   setTimeout(() => $('help').classList.remove('show'), 11000);
 }
@@ -321,7 +338,7 @@ function say(big, small = '') {
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => $('say').classList.remove('show'), 5500);
 }
-$('begin').onclick = startStory;
+$('begin').onclick = () => (loadSpot() ? ignite() : startStory());
 $('skip').onclick = $('skip2').onclick = ignite;
 $('next').onclick = () => { if (phase !== 'story') return; if (++page >= STORY.length) ignite(); else showPage(); };
 
@@ -333,6 +350,7 @@ function newCity(seed) {
   menu.hidden = true;
   seed = Math.max(1, Math.floor(Math.abs(seed)) % 1000000) || 1;
   store.set('afterlight-seed', seed);
+  clearSpot(); spotLeft = false;
   progress = 0;
   build(seed);
   U.power.value = -10;
@@ -341,7 +359,7 @@ function newCity(seed) {
 }
 $('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
-$('replay').onclick = () => { menu.hidden = true; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
+$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? 'Sound: On' : 'Sound: Off'; };
 
@@ -718,7 +736,7 @@ function frame(now) {
 
   slow += dt;
   if (slow > 0.2) { slow = 0; everySoOften(); }
-  if ((frames & 255) === 0) saveDist();
+  if ((frames & 255) === 0) { saveDist(); saveSpot(); }
 
   eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
   if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
