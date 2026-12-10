@@ -343,7 +343,7 @@ $('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
 $('replay').onclick = () => { menu.hidden = true; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
-$('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? '🔊' : '🔇'; };
+$('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? 'Sound: On' : 'Sound: Off'; };
 
 const root = document.documentElement;
 const enter = root.requestFullscreen || root.webkitRequestFullscreen;
@@ -363,6 +363,28 @@ for (const g of GESTURES) addEventListener(g, autoFull, true);
 $('full').onclick = async () => {
   try { await ((document.fullscreenElement || document.webkitFullscreenElement) ? leave.call(document) : enter.call(root)); } catch { /* the frame refused */ }
 };
+const fullLabel = () => { $('full').textContent = isFull() ? 'Exit full screen' : 'Full screen'; };
+addEventListener('fullscreenchange', fullLabel); addEventListener('webkitfullscreenchange', fullLabel);
+
+// ---- distance: total walked over every session, and how far out of the city ----
+const FT = 3.28084, MILE = 5280;
+const DIST_KEY = 'postai-walked-m';
+let walkedTotal = Number(store.get(DIST_KEY)) || 0, distSaved = walkedTotal;
+const fmtDist = (m) => { const ft = m * FT; return ft < 1000 ? `${Math.round(ft).toLocaleString()} ft` : `${(ft / MILE).toFixed(2)} mi`; };
+const saveDist = () => { if (walkedTotal !== distSaved) { store.set(DIST_KEY, walkedTotal.toFixed(1)); distSaved = walkedTotal; } };
+addEventListener('pagehide', saveDist);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveDist(); });
+const walkedEl = $('walkedtotal'), fromEl = $('fromcity');
+let distShown = '';
+function updateDistance(f) {
+  const ox = Math.max(0, Math.abs(f.x) - EDGE), oz = Math.max(0, Math.abs(f.z) - EDGE); // out past the city's edge
+  const out = Math.hypot(ox, oz);
+  const text = `Walked <b>${fmtDist(walkedTotal)}</b>|${out < 1 ? 'In the city' : `<b>${fmtDist(out)}</b> from the city`}`;
+  if (text === distShown) return;
+  distShown = text;
+  const [a, b] = text.split('|');
+  walkedEl.innerHTML = a; fromEl.innerHTML = b;
+}
 
 // ---- compass: north is -Z, east is +X ----
 const compass = $('compass'), headingText = $('heading');
@@ -682,6 +704,7 @@ function frame(now) {
   const mx = dt ? (f.x - ox) / dt : 0, mz = dt ? (f.z - oz) / dt : 0;
 
   walked += moved;
+  if (playing && moved < 2) walkedTotal += moved; // a jump of more than 2 m in a frame is a teleport (jail, new city), not walking
   bob += moved * Math.PI / (speed > 4 ? 2.1 : 1.5); // one dip per footstep
   if (climber.on) climbBob += Math.abs(f.y - oy) * 2.4;
   const grounded = player.onFloor && !climber.on;
@@ -695,6 +718,7 @@ function frame(now) {
 
   slow += dt;
   if (slow > 0.2) { slow = 0; everySoOften(); }
+  if ((frames & 255) === 0) saveDist();
 
   eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
   if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
@@ -712,6 +736,7 @@ function frame(now) {
   if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
   world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors);
   updateCompass(f);
+  if (phase === 'play') updateDistance(f);
   if (world.hq) {
     world.hq.update(dt, f, world.hqEntry.full);
     hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
