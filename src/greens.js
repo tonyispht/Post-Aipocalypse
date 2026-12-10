@@ -303,13 +303,11 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     for (let i = 0; i < 70; i++) shrub(l.x + rng.range(-11, 11), l.z + rng.range(-10, 10), rng.range(0.8, 2.2));
     for (let i = 0; i < 60; i++) rubble.push([l.x + rng.range(-9, 9), l.z + rng.range(-8, 8), rng.range(0.3, 1.6)]);
   }
-  // the edge of the district: a wall of jungle over fallen masonry
+  // the edge of the district: only a little low fallen masonry, so the jungle beyond stays in view (no wall of bushes)
   for (let s = -EDGE; s <= EDGE; s += 2.1) {
     for (const [x, z] of [[s, EDGE + 1.5], [s, -EDGE - 1.5], [EDGE + 1.5, s], [-EDGE - 1.5, s]]) {
       if (z > EDGE && Math.abs(x - ROAD_X) < 11) continue; // the road leaves here
-      for (let i = 0; i < 3; i++) shrub(x + rng.range(-1.5, 1.5), z + rng.range(-1.5, 1.5), rng.range(1.8, 4.2));
-      if (rng() < 0.3) rubble.push([x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.5, 1.7)]); // fallen masonry, with gaps to push through into the jungle
-      if (rng() < 0.12) tree(x + Math.sign(x) * 2, z + Math.sign(z) * 2, rng.range(8, 14));
+      if (rng() < 0.12) rubble.push([x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.3, 1.0)]);
     }
   }
   // debris at the foot of the towers
