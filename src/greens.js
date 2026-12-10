@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
-import { PITCH, BLOCK, EDGE } from './lots.js';
+import { PITCH, BLOCK, EDGE, PLAZA_R } from './lots.js';
 import { ROAD_X, depth } from './forestmap.js';
 import { U, SUN, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 import { Cards, GREENS, TILE } from './leaf.js';
@@ -283,6 +283,18 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     if (Math.min(q(x), q(z)) < 3.4) continue; // keep the road open
     tree(x, z, rng.range(4.5, 9.5));
     planted++;
+  }
+  // the central courtyard's garden: trees and thick undergrowth between the paving and the streets
+  for (let i = 0, made = 0; i < 200 && made < 16; i++) {
+    const a = rng() * Math.PI * 2, r = rng.range(PLAZA_R + 3, BLOCK / 2 - 2), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.max(Math.abs(x), Math.abs(z)) > BLOCK / 2 - 2.5 || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) continue;
+    tree(x, z, rng.range(6, 12));
+    made++;
+  }
+  for (let i = 0; i < 420; i++) {
+    const x = rng.range(-BLOCK / 2, BLOCK / 2), z = rng.range(-BLOCK / 2, BLOCK / 2);
+    if (Math.hypot(x, z) < PLAZA_R + 1) continue;
+    shrub(x, z, rng.range(0.6, 2.2));
   }
   // collapsed lots: a grove over a heap of concrete
   const rubble = [];

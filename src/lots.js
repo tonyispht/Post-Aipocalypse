@@ -6,6 +6,7 @@ import { makePlan } from '../vendor/building-generator/src/core/plan.js';
 import { layoutOpenings } from '../vendor/building-generator/src/core/layout.js';
 
 export const BLOCK = 60, STREET = 14, PITCH = BLOCK + STREET, LOT = BLOCK / 2;
+export const PLAZA_R = 15;                     // paved circle of the central courtyard (courtyard.js)
 export const BLOCKS = 1;                       // blocks from -1 to 1
 export const EDGE = BLOCKS * PITCH + BLOCK / 2 + 12.5; // walkable half-width
 
@@ -20,6 +21,7 @@ export function makeLots(world) {
     const south = k >= 2;
     const x = bx * PITCH + (k % 2 ? LOT / 2 : -LOT / 2);
     const edge = bz * PITCH + (south ? BLOCK / 2 : -BLOCK / 2);
+    if (bx === 0 && bz === 0) continue; // the middle block is the courtyard with the fountain (courtyard.js)
     // a few lots have collapsed and gone back to forest (never beside the starting street)
     const start = bz === 0 && ((bx === 0 && k % 2 === 1) || (bx === 1 && k % 2 === 0));
     if (!start && rng() < 0.09) {

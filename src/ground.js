@@ -1,6 +1,6 @@
 // Wet streets: a painted map of grass and puddles, lamp light, ripples and a real mirror pass.
 import * as THREE from 'three';
-import { PITCH, BLOCK, EDGE } from './lots.js';
+import { PITCH, BLOCK, EDGE, PLAZA_R } from './lots.js';
 import { forestGrass, swampAt, ROAD_GLSL, ROAD_HALF, roadPhases } from './forestmap.js';
 import { U, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 
@@ -46,6 +46,14 @@ export function makeMask(world, lots) {
     const i0 = Math.floor((l.x - l.w / 2 - 0.3 + SIZE / 2) / cell), i1 = Math.ceil((l.x + l.w / 2 + 0.3 + SIZE / 2) / cell);
     const j0 = Math.floor((l.z - l.d / 2 - 0.3 + SIZE / 2) / cell), j1 = Math.ceil((l.z + l.d / 2 + 0.3 + SIZE / 2) / cell);
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const o = (j * RES + i) * 4; data[o] = 0; data[o + 1] = 0; }
+  }
+  // the central courtyard: bare paving round the fountain, lush and overgrown out to the edge of the block
+  for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) {
+    const x = (i + 0.5) * cell - SIZE / 2, z = (j + 0.5) * cell - SIZE / 2;
+    if (Math.max(Math.abs(x), Math.abs(z)) > BLOCK / 2) continue;
+    const r = Math.hypot(x, z), o = (j * RES + i) * 4;
+    if (r < PLAZA_R + 0.6) { data[o] = 0; data[o + 1] = Math.min(data[o + 1], 90); }
+    else data[o] = Math.max(data[o], 255 * Math.min(1, 0.7 + (r - PLAZA_R) * 0.05));
   }
   const texture = new THREE.DataTexture(data, RES, RES);
   texture.magFilter = texture.minFilter = THREE.LinearFilter;

@@ -19,6 +19,7 @@ import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
 import { Climber } from './climb.js';
+import { makeCourtyard } from './courtyard.js';
 import { Cameras, gleamCameras } from './cameras.js';
 import { Feeds } from './feeds.js';
 import { makePrison } from './prison.js';
@@ -152,7 +153,7 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air', 'courtyard']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -173,6 +174,7 @@ function build(seed) {
   const birds = makeBirds(root, seed);
   const air = makeAir(root, dot, () => {}, ground.uniforms.ripples.value); // drops still make ripples, but no sound
   const towers = new Towers(root, lots, jobs, leaves);
+  const courtyard = makeCourtyard(root, seed, leaves, dot); // the fountain in the middle of the city
   const cameras = new Cameras(root, lots.filter((l) => l.cam).map((l) => l.cam), skyEnv);
   const solids = new Solids();
   const hqLot = lots.find((l) => l.hq);
@@ -180,14 +182,14 @@ function build(seed) {
   const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
-  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders]) {
+  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders, ...courtyard.colliders]) {
     const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
   const signs = makeSignKit(skyEnv);
   const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells });
-  world = { seed, root, lots, mask, lamps, props, signs, wilds, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
+  world = { seed, root, lots, mask, lamps, props, signs, wilds, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -717,6 +719,7 @@ function frame(now) {
     if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');
     else if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) hqui.prompt('camp', 'Lay out your bedroll  [E]');
   }
+  world.courtyard.update(clock, renderer, camera.position);
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
 
