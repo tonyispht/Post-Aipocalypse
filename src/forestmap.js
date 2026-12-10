@@ -67,5 +67,5 @@ export function forestGrass(x, z) {
   if (off < ROAD_HALF - 0.4) return Math.max(0, (n - 0.55) * 1.4 * (0.3 + t) + (off > ROAD_HALF - 1.4 ? 0.12 * t : 0)); // the carriageway: tufts in the cracks
   const edgeIn = smooth(-6, 18, out); // the city's pavement gives way
   const dry = 1 - smooth(0.04, 0.3, swampAt(x, z));
-  return Math.min(1, (0.42 + 0.5 * t + (n - 0.5) * 0.5) * edgeIn + (off < ROAD_HALF + 2 ? 0.1 : 0)) * dry;
+  return Math.min(1, (0.7 + 0.3 * t + (n - 0.5) * 0.4) * edgeIn + (off < ROAD_HALF + 2 ? 0.1 : 0)) * dry;
 }

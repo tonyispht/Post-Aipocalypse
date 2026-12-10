@@ -75,31 +75,31 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     const at = (z) => { const cx = roadX(z), ry = roadYaw(z); return (off) => [cx + Math.cos(ry) * off, z - Math.sin(ry) * off]; };
 
     // undergrowth: thick and tall in the dry, giant ferns and broad leaves, reeds where the water begins
-    for (let n = 0; n < 300; n++) {
+    for (let n = 0; n < 560; n++) {
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z)) continue;
       const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 14);
       if (sw > 0.55) continue;
       if (off < ROAD_HALF + 0.4 && rng() > 0.05 + 0.3 * t) continue; // a few have crept onto the tarmac
-      if (rng() > (0.5 + 0.5 * t) * (0.45 + 0.55 * edge)) continue;
+      if (rng() > (0.75 + 0.25 * t) * (0.55 + 0.45 * edge)) continue;
       if (sw > 0.12) { shrub(x, z, rng.range(0.7, 1.5), TILE.fern); continue; }
-      const giant = rng() < 0.12;
+      const giant = rng() < 0.24;
       shrub(x, z, (giant ? rng.range(1.8, 3) : rng.range(0.5, 1.4) * (1 + t * 0.8)) * (off < ROAD_HALF + 0.4 ? 0.6 : 1), giant ? (rng() < 0.6 ? TILE.broad : TILE.fern) : undefined);
     }
     // trees: a jungle that closes in the further you go, kept back from the road
     let grown = 0;
-    for (let n = 0; n < 260 && grown < 30; n++) {
+    for (let n = 0; n < 380 && grown < 44; n++) {
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z)) continue;
       const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 20);
       if (off < ROAD_HALF + 1.2 + (1 - t) * 3.5 || sw > 0.5) continue;
-      if (rng() > (0.42 + 0.58 * t) * (0.35 + 0.65 * edge)) continue;
+      if (rng() > (0.7 + 0.3 * t) * (0.45 + 0.55 * edge)) continue;
       if (sw > 0.2 && rng() > 0.35) continue;
-      if (crowded(x, z, 1.6)) continue;
+      if (crowded(x, z, 1.3)) continue;
       const tall = rng.range(8, 15) * (1 + t * 0.45) * (sw > 0.2 ? 0.8 : 1);
       tree(x, z, tall);
       // lianas hanging from the canopy
-      for (let l = rng.int(1, 3); l > 0; l--) {
+      for (let l = rng.int(2, 5); l > 0; l--) {
         const a = rng() * 6.283, d = tall * rng.range(0.15, 0.35), lx = x + Math.cos(a) * d, lz = z + Math.sin(a) * d, top = tall * rng.range(0.6, 0.85), len = rng.range(2, top - 0.8);
         for (let y = top; y > top - len; y -= 0.45) leaf(lx + Math.sin(y * 1.3) * 0.1, y, lz + Math.cos(y * 1.1) * 0.1, Math.cos(a + y), 0.05, Math.sin(a + y), 0.5, TILE.ivy, 0.95, 0.35);
       }

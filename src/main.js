@@ -350,14 +350,16 @@ const enter = root.requestFullscreen || root.webkitRequestFullscreen;
 const leave = document.exitFullscreen || document.webkitExitFullscreen;
 $('full').hidden = !enter || !(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
 // fullscreen on its own: browsers only allow it from a tap or key, so the first one goes fullscreen (and turns a phone sideways)
+const GESTURES = ['pointerup', 'touchend', 'click', 'keydown']; // the events phones count as a real tap (pointerdown on touch doesn't)
+const isFull = () => document.fullscreenElement || document.webkitFullscreenElement;
 const autoFull = async (e) => {
   if (e?.target?.closest?.('#full')) return; // that button does it itself
-  removeEventListener('pointerdown', autoFull, true); removeEventListener('touchend', autoFull, true); removeEventListener('keydown', autoFull, true);
-  if (!enter || document.fullscreenElement || document.webkitFullscreenElement) return;
-  try { await enter.call(root); } catch { return; }
+  if (!enter || isFull()) return;
+  try { await enter.call(root, { navigationUI: 'hide' }); } catch { return; } // refused: try again on the next tap
+  for (const g of GESTURES) removeEventListener(g, autoFull, true);
   try { await screen.orientation?.lock?.('landscape'); } catch { /* not every device allows it */ }
 };
-addEventListener('pointerdown', autoFull, true); addEventListener('touchend', autoFull, true); addEventListener('keydown', autoFull, true);
+for (const g of GESTURES) addEventListener(g, autoFull, true);
 $('full').onclick = async () => {
   try { await ((document.fullscreenElement || document.webkitFullscreenElement) ? leave.call(document) : enter.call(root)); } catch { /* the frame refused */ }
 };
