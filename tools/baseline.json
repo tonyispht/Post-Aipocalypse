@@ -1,0 +1,41 @@
+{
+ "walk": {
+  "built": 59,
+  "doorFail": [],
+  "noStair": 0,
+  "climbFail": [],
+  "damagedSkipped": 0,
+  "floors": 659
+ },
+ "climb": {
+  "descended": 41,
+  "descendFail": [
+   "2371 -1:-1:2 rect 15fl no edge",
+   "2371 -1:-1:3 rect 15fl no edge",
+   "2371 -1:0:0 T 15fl no edge",
+   "2371 -1:0:2 T 18fl no edge",
+   "2371 0:1:3 rect 18fl no edge",
+   "2371 1:-1:2 L 8fl no edge",
+   "2371 1:0:1 L 11fl no edge",
+   "2371 1:0:2 L 13fl no edge",
+   "2371 1:1:1 rect 17fl no edge",
+   "2371 1:1:3 rect 16fl no edge",
+   "88 -1:-1:0 rect 7fl no edge",
+   "88 -1:0:0 U 12fl no edge",
+   "88 -1:0:2 rect 10fl no edge",
+   "88 -1:1:0 U 14fl no edge",
+   "88 -1:1:1 rect 13fl no edge",
+   "88 0:1:2 rect 12fl no edge",
+   "88 1:0:3 rect 13fl no edge"
+  ],
+  "towers": 59,
+  "noIvy": 0,
+  "noGrab": [],
+  "stuck": [
+   "88 -1:0:3 round 15fl"
+  ],
+  "topped": 44,
+  "ledge": 14,
+  "descentFail": []
+ }
+}

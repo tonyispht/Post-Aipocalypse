@@ -30,9 +30,13 @@ The game starts in Deep night so the lights coming on look good. The #mood butto
 ## Workflow (saves tokens)
 1. add_repo tonyispht/Post-Aipocalypse with push access, then `git clone --depth 1` into /home/claude/post-aipocalypse. Don't pre-check or explore the whole repo.
 2. grep src/ for what the user mentions; don't read whole files.
-3. `npm install`, edit src/, `npm run build`, `npm test`.
-4. Commit src plus index.html and push to main.
+3. `npm install`, edit src/, then `npm run ship` (build plus both tests, compared with `tools/baseline.json`; only NEW failures count, the climb test has known ones).
+4. `npm run ship -- "commit message"` builds, tests, commits everything and pushes to main if nothing new broke (`--dry` previews, `--baseline` records new known-good results).
 5. Finish with both links and a one-or-two-sentence summary. No long recaps.
+
+## Tools (`tools/`, run through npm)
+- `npm run where -- <name>`: print a symbol's source by exact name (partial names list matches); `npm run where -- <file fragment>` outlines a file; no argument outlines everything. Use it instead of reading whole files. `npm run where -- --check` verifies every slice parses.
+- `npm run shot -- --at x,z[,y] --heading 90 --pitch -10 --mood 0-2 --quality 0-3 --clean`: headless screenshot of the BUILT game into `shots/` (git-ignored); `--around 4` takes four headings in one run. About 90 s per run because the city must grow first, so batch views. Rebuild first after editing src/.
 
 ## Licenses
 All models are original code. Building Generator is the user's own (vendor/, own LICENSE.txt). three.js is MIT.

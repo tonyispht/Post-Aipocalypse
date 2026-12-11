@@ -6,7 +6,10 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/walk-test.mjs",
-    "test:climb": "node test/climb-test.mjs"
+    "test:climb": "node test/climb-test.mjs",
+    "ship": "node tools/ship.mjs",
+    "where": "node tools/where.mjs",
+    "shot": "node tools/shot.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
