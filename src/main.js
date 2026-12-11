@@ -188,7 +188,7 @@ function build(seed) {
     cells.get(key).push(c);
   }
   const signs = makeSignKit(skyEnv);
-  const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells });
+  const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, towers, mask });
   world = { seed, root, lots, mask, lamps, props, signs, wilds, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
@@ -527,10 +527,10 @@ function everySoOften() {
   if (indoors) {
     const c = indoors.lot.config;
     const floor = Math.max(1, Math.min(c.floors.count, Math.floor((f.y - c.floors.foundation + 0.4) / c.floors.height) + 1));
-    found.add(indoors.lot.key);
+    if (!indoors.lot.home) found.add(indoors.lot.key);
     $('title').textContent = `Floor ${floor} of ${c.floors.count}`;
   } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE + 4 ? (f.z > EDGE && Math.abs(f.x - roadX(f.z)) < 8 ? 'The Old Road' : 'The Jungle') : 'The Overgrown District';
-  $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.length} towers entered` : ''}`;
+  $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.filter((e) => !e.lot.home).length} towers entered` : ''}`;
 }
 
 // what the Ultra fog catches: the nearest street lamps and the robot's eye

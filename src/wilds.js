@@ -11,12 +11,13 @@ import { leafMesh, weathered } from './materials.js';
 import { tint } from './greens.js';
 import { SCALE } from './wrecks.js';
 import { SIGN_KINDS } from './forest.js';
+import { homeAt } from './homes.js';
 
 const CH = 50;            // metres per jungle square (a multiple of the grass's 10 m)
 const RING = 1;           // squares built each way round the one you are in (3 x 3)
 const CITY_GRASS = Math.ceil(EDGE / 10); // the city's own grass covers 10 m cells -CITY_GRASS..CITY_GRASS-1 each way
 
-export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
+export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, towers, mask }) {
   const live = new Map();
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
   const rockMaterial = weathered(new THREE.MeshLambertMaterial({ color: '#77766a', flatShading: true }), '0.0');
@@ -33,7 +34,10 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
   function build(i, j) {
     const rng = makeRng(seed, `jungle:${i}:${j}`);
     const x0 = i * CH, x1 = x0 + CH, z0 = j * CH, z1 = z0 + CH;
-    const wild = (x, z) => beyond(x, z) > 1.5; // nothing grows inside the city from here (greens.js does the city)
+    // a lone house in this square, if the dice say so (homes.js; its own dice, so the rest of the jungle is unchanged); nothing grows inside it
+    const home = homeAt(seed, i, j);
+    const near = (x, z, m) => home && Math.abs(x - home.x) < home.w / 2 + m && Math.abs(z - home.z) < home.d / 2 + m;
+    const wild = (x, z) => beyond(x, z) > 1.5 && !near(x, z, 2.4); // nothing grows inside the city from here (greens.js does the city)
     const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [];
     const own = (c) => { colliders.push(c); addCollider(c); };
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
@@ -136,7 +140,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     };
     const put = (z, off, yaw) => {
       const [x, zz] = at(z)(off), sw = swampAt(x, zz);
-      if (sw > 0.85 || !mine(x, zz)) return;
+      if (sw > 0.85 || !mine(x, zz) || near(x, zz, 5)) return;
       park(x, zz, yaw, sw > 0.25 ? 0.15 + sw * 0.5 : 0);
     };
     // the road (south of the city only): wrecks and signs, only along the stretch inside this square
@@ -154,7 +158,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     // signs on the verges
     for (let z = z0 + rng.range(2, 12); z < z1; z += rng.range(14, 30)) {
       const side = rng() < 0.5 ? -1 : 1, [x, zz] = at(z)(side * (ROAD_HALF + rng.range(0.9, 2.2))), yaw = roadYaw(z), fate = rng();
-      if (swampAt(x, zz) > 0.3 || !mine(x, zz)) continue;
+      if (swampAt(x, zz) > 0.3 || !mine(x, zz) || near(x, zz, 3)) continue;
       const mesh = signs.make(rng.int(0, SIGN_KINDS - 1));
       const lean = fate < 0.55 ? rng.range(-0.06, 0.06) : fate < 0.88 ? rng.range(0.18, 0.5) * (rng() < 0.5 ? -1 : 1) : 1.45 * (rng() < 0.5 ? -1 : 1);
       mesh.position.set(x, fate >= 0.88 ? 0.12 : -0.05, zz);
@@ -164,6 +168,14 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
       if (fate < 0.88) own({ x, z: zz, r: 0.12, h: 2.2 });
     }
 
+    }
+
+    // the house itself, and no grass inside it
+    let house = null, clearing = null;
+    if (home) {
+      clearing = [home.x - home.w / 2 - 0.5, home.x + home.w / 2 + 0.5, home.z - home.d / 2 - 0.5, home.z + home.d / 2 + 0.5];
+      mask.clear(clearing);
+      house = towers.addHome(home);
     }
 
     // put it all in the world
@@ -191,7 +203,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
       const g = grass.add(cx, cz);
       if (g) blades.push(g);
     }
-    return { meshes, leafM, total: leafM.count, cars, standing, colliders, blades };
+    return { meshes, leafM, total: leafM.count, cars, standing, colliders, blades, house, clearing };
   }
 
   function drop(c) {
@@ -200,6 +212,8 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells }) {
     for (const s of c.standing) root.remove(s);
     c.colliders.forEach(removeCollider);
     c.blades.forEach((g) => grass.remove(g));
+    if (c.house) towers.removeHome(c.house);
+    if (c.clearing) mask.unclear(c.clearing);
   }
 
   let density = 1;

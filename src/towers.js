@@ -125,7 +125,7 @@ export class Towers {
     g.setIndex(new THREE.BufferAttribute(r.index, 1));
     e.shell = new THREE.Mesh(g, this.shellMaterial);
     this.place(e.shell, e.lot);
-    this.ivy.addFlora(e.lot, r.flora);
+    if (!e.lot.home) this.ivy.addFlora(e.lot, r.flora); // the lone houses' gable roofs are not for climbing
     e.flora = leafMesh(r.flora, this.leaves);
     e.floraCount = e.flora.count;
     this.place(e.flora, e.lot);
@@ -185,11 +185,28 @@ export class Towers {
         e.loading = true;
         this.jobs.add('full', e.lot, (r) => {
           e.loading = false;
-          if (!this.dead && !e.full && gap(e.lot, this.x, this.z) < FULL_OUT) this.addFull(e, r);
+          if (!this.dead && !e.gone && !e.full && gap(e.lot, this.x, this.z) < FULL_OUT) this.addFull(e, r);
         }, true);
       }
     }
     this.x = x; this.z = z;
+  }
+
+  /** A lone house out in the jungle (see homes.js): shelled and overgrown like a tower, opened up when you come near. wilds.js adds and removes them as you walk. */
+  addHome(lot) {
+    const e = { lot, shell: null, full: null, loading: false, gone: false };
+    this.entries.push(e);
+    this.jobs.add('shell', lot, (r) => { if (!this.dead && !e.gone) this.addShell(e, r); });
+    return e;
+  }
+
+  removeHome(e) {
+    e.gone = true;
+    this.dropFull(e);
+    if (e.shell) { this.root.remove(e.shell); e.shell.geometry.dispose(); }
+    if (e.flora) { this.root.remove(e.flora); e.flora.geometry.dispose(); e.flora.dispose(); }
+    const k = this.entries.indexOf(e);
+    if (k >= 0) this.entries.splice(k, 1);
   }
 
   bodies() { return this.entries.filter((e) => e.full).map((e) => e.full.body); }

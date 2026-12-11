@@ -1,5 +1,6 @@
-// A robot walks in each front door and climbs the stairs of every tower in a few cities.
+// A robot walks in each front door and climbs the stairs of every tower in a few cities, and of the lone houses out in the jungle.
 import { makeLots } from '../src/lots.js';
+import { homeAt } from '../src/homes.js';
 import { buildTower as buildFull } from '../src/tower.js';
 import { Player, makeOctree } from '../vendor/building-generator/city/player.js';
 
@@ -12,8 +13,7 @@ function walk(p, body, tx, tz, limit = 12) {
   }
   return false;
 }
-for (const seed of [2371, 88]) for (const lot of makeLots(seed)) {
-  if (lot.park) continue;
+function check(seed, lot) {
   const { collision, plan } = buildFull(lot);
   stats.built++;
   const body = { x: 0, z: 0, turn: 1, tree: makeOctree(collision), reach: 60 };
@@ -24,8 +24,8 @@ for (const seed of [2371, 88]) for (const lot of makeLots(seed)) {
   const p = new Player(...at(5));
   walk(p, body, ...at(1));
   if (!(walk(p, body, ...at(-1.4)) && Math.abs(p.feet.y - level.y) < 0.15)) stats.doorFail.push(tag);
-  if (!plan.stair) { stats.noStair++; continue; }
-  if (plan.damage) { stats.damagedSkipped++; continue; }
+  if (!plan.stair) { if (!lot.home) stats.noStair++; return; } // a one-floor house has no stair
+  if (plan.damage) { stats.damagedSkipped++; return; }
   const { stair, levels } = plan;
   p.feet.set(...[stair.at(0.47, -0.5)[0], levels[0].y + 0.05, stair.at(0.47, -0.5)[1]]);
   for (let f = 0; f < levels.length - 1; f++) {
@@ -35,4 +35,6 @@ for (const seed of [2371, 88]) for (const lot of makeLots(seed)) {
     stats.floors++;
   }
 }
+for (const seed of [2371, 88]) for (const lot of makeLots(seed)) if (!lot.park) check(seed, lot);
+for (const seed of [2371, 88]) for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) { const lot = homeAt(seed, i, j); if (lot) check(seed, lot); }
 console.log(JSON.stringify(stats));

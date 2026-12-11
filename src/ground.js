@@ -58,14 +58,19 @@ export function makeMask(world, lots) {
   const texture = new THREE.DataTexture(data, RES, RES);
   texture.magFilter = texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
+  const clearings = []; // [x0, x1, z0, z1] rectangles with no grass (the lone houses in the jungle)
   const at = (x, z, c) => {
+    if (c === 0) for (const r of clearings) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return 0;
     const i = Math.floor((x + SIZE / 2) / cell), j = Math.floor((z + SIZE / 2) / cell);
     const out = Math.max(Math.abs(x), Math.abs(z)) - EDGE;
     if (out > -6 && c === 0) return forestGrass(x, z); // outside the city: the jungle
     if (out > 40 && c === 1) return swampAt(x, z); // and its swamps
     return i < 0 || j < 0 || i >= RES || j >= RES ? 0 : data[(j * RES + i) * 4 + c] / 255;
   };
-  return { texture, grass: (x, z) => at(x, z, 0), puddle: (x, z) => at(x, z, 1) };
+  return {
+    texture, grass: (x, z) => at(x, z, 0), puddle: (x, z) => at(x, z, 1),
+    clear: (r) => clearings.push(r), unclear: (r) => { const k = clearings.indexOf(r); if (k >= 0) clearings.splice(k, 1); },
+  };
 }
 
 export const RIPPLES = 12;
