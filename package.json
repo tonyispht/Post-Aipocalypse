@@ -10,7 +10,8 @@
     "test:giant": "node test/giant-test.mjs",
     "ship": "node tools/ship.mjs",
     "where": "node tools/where.mjs",
-    "shot": "node tools/shot.mjs"
+    "shot": "node tools/shot.mjs",
+    "test:gator": "node test/gator-test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

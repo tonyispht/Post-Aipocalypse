@@ -27,6 +27,8 @@ import { makePrison } from './prison.js';
 import { HQ } from './hq.js';
 import { makeHQUI } from './hqui.js';
 import { makeCamp } from './camp.js';
+import { makeGators } from './gators.js';
+import { makeGatorKit } from './models/gator-model.js';
 import { Solids } from './solids.js';
 
 installFog();
@@ -101,6 +103,7 @@ const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
 const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
 const skyEnv = surroundings(renderer);
 const wrecks = makeWrecks(skyEnv);
+const gatorKit = makeGatorKit(skyEnv); // the alligator model; its geometry is built the first time the player nears the swamps
 const prison = makePrison(skyEnv); // where the sphere bot takes you; its fourth camera feed shows in the command centre
 const feeds = new Feeds(prison); // live camera pictures for the command centre's monitors
 let modal = false; // the pin pad or a note is up
@@ -154,7 +157,7 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air', 'courtyard']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air', 'courtyard', 'gators']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -190,7 +193,11 @@ function build(seed) {
   }
   const signs = makeSignKit(skyEnv);
   const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, towers, mask });
-  world = { seed, root, lots, mask, lamps, props, signs, wilds, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
+  const gators = makeGators({
+    root, seed, kit: gatorKit, cells, density: () => [0.28, 0.36, 0.5, 0.65][quality],
+    hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z) => world.ground.uniforms.ripples.value[ripples++ % 12].set(x, z, clock), bite: () => maul() },
+  });
+  world = { seed, root, lots, mask, lamps, props, signs, wilds, gators, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -201,6 +208,7 @@ function build(seed) {
   applyMood();
   applyQuality();
   $('seed').value = seed;
+  bites = loadHurt(seed); limpK = bites > 0 ? 1 : 0; // a bitten leg stays bitten across a reload
   const w = world;
   return towers.load((k) => onProgress(k)).then(() => { w.ready = true; });
 }
@@ -289,7 +297,7 @@ const loadSpot = () => { try { const s = JSON.parse(store.get(SPOT_KEY)); return
 const clearSpot = () => { try { localStorage.removeItem(SPOT_KEY); } catch { /* storage is blocked */ } };
 let spotLeft = false; // has he moved off the start this session?
 function saveSpot() {
-  if (!world || phase !== 'play' || jail || napping || climber.on || !player.onFloor) return;
+  if (!world || phase !== 'play' || jail || napping || mauled || climber.on || !player.onFloor) return;
   const f = player.feet;
   if (onCrown(f, world.wilds.giants())) return; // a tree crown isn't built yet when the game loads
   if (!spotLeft && Math.hypot(f.x - PITCH / 2, f.z - 14) < 4) return; // still standing at the start: nothing to save yet
@@ -353,6 +361,7 @@ function newCity(seed) {
   seed = Math.max(1, Math.floor(Math.abs(seed)) % 1000000) || 1;
   store.set('afterlight-seed', seed);
   clearSpot(); spotLeft = false;
+  camp.snuff(); clearBed(); clearHurt(); // the old camp, bedroll and bitten leg stay behind
   progress = 0;
   build(seed);
   U.power.value = -10;
@@ -361,7 +370,7 @@ function newCity(seed) {
 }
 $('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
-$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
+$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; clearBed(); clearHurt(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? 'Sound: On' : 'Sound: Off'; };
 
@@ -564,13 +573,13 @@ let napping = false;
 const ahead = (d) => ({ x: player.feet.x - Math.sin(yaw) * d, z: player.feet.z - Math.cos(yaw) * d });
 const near = (p, r) => p && Math.hypot(player.feet.x - p.x, player.feet.z - p.z) < r;
 function campBlocked() {
-  if (!world || jail || napping || phase !== 'play' || climber.on || indoors || world.hq?.active) return 'Not here. Find open ground.';
+  if (!world || jail || napping || mauled || phase !== 'play' || climber.on || indoors || world.hq?.active) return 'Not here. Find open ground.';
   const a = ahead(1.7);
   if (swampAt(a.x, a.z) > 0.25 || swampAt(player.feet.x, player.feet.z) > 0.25) return 'Too wet to light a fire here.';
   return '';
 }
 function campAct() {
-  if (napping) return;
+  if (napping || mauled) return;
   if (camp.hasFire && camp.hasRoll && near(camp.state.roll, 2.2)) return campSleep();
   if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) {
     const f = camp.state.fire, side = Math.atan2(player.feet.x - f.x, player.feet.z - f.z) + 1.2;
@@ -597,12 +606,70 @@ function campSleep() {
   setTimeout(() => {
     mood = (mood + 1) % MOODS.length; applyMood();
     camp.settle();
+    saveBed(); // this is where you wake if something drags you off
     napping = false;
     blackoutTo = 0;
     say(`${hours} hours pass.`, `${MOODS[mood].name}. The fire has burned down to embers.`);
   }, 3400);
 }
 $('camp').onclick = () => { audio.start(); campAct(); };
+// ---- alligators: a bite leaves you limping; you wake in the city, or on the bedroll you last slept on; a second bite starts everything over in a new city ----
+const HURT_KEY = 'postai-hurt', BED_KEY = 'postai-bed';
+let bites = 0, limpK = 0, mauled = null;
+const loadHurt = (seed) => { try { const s = JSON.parse(store.get(HURT_KEY)); return s && s.seed === seed ? Math.min(1, s.bites | 0) : 0; } catch { return 0; } };
+const saveHurt = () => store.set(HURT_KEY, JSON.stringify({ seed: world.seed, bites }));
+const clearHurt = () => { bites = 0; limpK = 0; store.set(HURT_KEY, ''); };
+const loadBed = () => { try { const s = JSON.parse(store.get(BED_KEY)); return s && s.seed === world?.seed && [s.x, s.z, s.yaw, s.fx, s.fz].every(Number.isFinite) ? s : null; } catch { return null; } };
+const clearBed = () => store.set(BED_KEY, '');
+function saveBed() {
+  const r = camp.state.roll, f = camp.state.fire;
+  if (r && f) store.set(BED_KEY, JSON.stringify({ seed: world.seed, x: +r.x.toFixed(2), z: +r.z.toFixed(2), yaw: +r.yaw.toFixed(3), fx: +f.x.toFixed(2), fz: +f.z.toFixed(2) }));
+}
+function maul() {
+  if (mauled || jail || phase !== 'play') return;
+  bites++;
+  saveHurt();
+  mauled = { t: 0, fatal: bites >= 2 };
+  hqui.close(); hqui.prompt(null);
+  keys.clear(); stick = null; look = null;
+  $('pad').style.display = 'none';
+  climber.reset();
+  audio.bite();
+  document.body.classList.add('mauled');
+  blackoutTo = 1;
+  if (mauled.fatal) say('The water closes over you.', 'Nobody will find what is left.');
+  else say('Jaws clamp down on your leg.', 'Everything goes dark…');
+  setTimeout(wakeFromMaul, mauled.fatal ? 4200 : 3600);
+}
+function wakeFromMaul() {
+  const fatal = mauled && mauled.fatal;
+  mauled = null;
+  document.body.classList.remove('mauled');
+  if (fatal) { // the second bite: the old city, the camp and everything walked so far are lost
+    newCity(1 + Math.floor(Math.random() * 999999));
+    blackoutTo = 0;
+    say('You wake in a strange new city.', 'Nothing here knows you, and the old one is gone. Stay out of the swamps.');
+    return;
+  }
+  const bed = loadBed();
+  climber.reset();
+  player.vy = 0; pitch = 0.12;
+  if (bed) { // the last place you slept: the fire is down to embers, the bedroll still there
+    camp.snuff(); camp.light(bed.fx, bed.fz); camp.lay(bed.x, bed.z, bed.yaw); camp.settle();
+    player.feet.set(bed.x, 0, bed.z);
+    yaw = Math.atan2(bed.x - bed.fx, bed.z - bed.fz);
+  } else { // never slept out here: back at the start of the city
+    player.feet.set(PITCH / 2, 0, 14);
+    yaw = 0;
+  }
+  robot.reset(world);
+  world.gators.calmAll();
+  applyMood();
+  blackoutTo = 0;
+  const hurt = 'Your leg is torn open and you limp. One more bite and you start over.';
+  if (bed) say('You wake on your bedroll.', `The fire has burned down to embers. ${hurt}`);
+  else say('You wake in the city.', `You dragged yourself back to where it began. ${hurt}`);
+}
 function imprison() {
   if (jail || !prison.cells.length) return;
   const cell = prison.pickCell(), at = prison.spawn(cell);
@@ -677,6 +744,7 @@ function frame(now) {
   U.time.value = clock;
   blackout = THREE.MathUtils.damp(blackout, blackoutTo, 2.6, real);
   post.final.fade.value = 1 - blackout;
+  if (mauled) mauled.t += dt;
   if (powerAt !== null && clock > powerAt) {
     if (!frame.surged) { audio.surge(); frame.surged = true; U.power.value = 0; }
     U.power.value += dt * 48; // the lights sweep outward at 48 m/s
@@ -695,7 +763,7 @@ function frame(now) {
   }
   const len = Math.hypot(fwd, side);
   if (len > 0) { fwd /= len; side /= len; }
-  if (!playing || !len) speed = 0;
+  if (!playing || !len || mauled) speed = 0;
   speed *= 1 - 0.45 * (player.feet.z > EDGE ? swampAt(player.feet.x, player.feet.z) : 0); // wading is slow
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
@@ -745,14 +813,18 @@ function frame(now) {
 
   eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
   if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
-  const sway = Math.sin(bob) * 0.024 * bobAmp;
-  let bx = f.x + rx * sway, bz = f.z + rz * sway, by = eye - Math.abs(Math.sin(bob)) * 0.06 * bobAmp;
+  // a bitten leg: every step dips, and every second one (the bad leg) drops hard, with a lurch to the side and a nod
+  limpK = THREE.MathUtils.damp(limpK, bites > 0 ? 1 : 0, 3, dt);
+  const bad = Math.max(0, -Math.sin(bob));
+  const sway = Math.sin(bob) * 0.024 * bobAmp * (1 + limpK * 1.6);
+  let bx = f.x + rx * sway, bz = f.z + rz * sway, by = eye - (Math.abs(Math.sin(bob)) * (1 + 0.9 * limpK) + 2.2 * limpK * bad) * 0.06 * bobAmp;
   // on the ivy the eye sits well out from the wall so the vines don't fill the screen; lean out further to look around
   if (climber.on) { cnx = climber.nx; cnz = climber.nz; by += Math.sin(climbBob * Math.PI) * 0.035; }
   climbOff = THREE.MathUtils.damp(climbOff, climber.on ? 0.6 + climber.lean * 0.5 : 0, 6, dt);
   bx += cnx * climbOff; bz += cnz * climbOff;
   camera.position.set(bx, by, bz);
-  camera.rotation.set(pitch + Math.sin(bob * 2) * 0.004 * bobAmp, yaw, sway * -0.22);
+  camera.rotation.set(pitch + Math.sin(bob * 2) * 0.004 * bobAmp + limpK * bad * 0.03 * bobAmp, yaw, sway * -0.22);
+  if (mauled) { const k = Math.max(0, 1 - mauled.t / 1.3); camera.rotation.z += Math.sin(clock * 47) * 0.06 * k; camera.rotation.x += Math.sin(clock * 39) * 0.04 * k; camera.position.y -= 0.35 * Math.min(1, mauled.t * 1.5); }
   // during the story the view drifts slowly down the dark street
   if (phase !== 'play') camera.position.set(PITCH / 2 + Math.sin(clock * 0.05) * 0.6, 2.4 + Math.sin(clock * 0.09) * 0.4, 22 - (clock % 90) * 0.12), camera.rotation.set(0.2 + Math.sin(clock * 0.07) * 0.05, Math.sin(clock * 0.045) * 0.16, 0);
   U.player.value.copy(f);
@@ -793,6 +865,7 @@ function frame(now) {
   if (phase === 'play') prison.tick(clock); // the doctor keeps walking whether or not a monitor is drawn this frame
   robotTarget.set(THREE.MathUtils.clamp(U.player.value.x, -EDGE + 1, EDGE - 1), U.player.value.y, THREE.MathUtils.clamp(U.player.value.z, -EDGE + 1, EDGE - 1)); // the bot keeps to the city
   robot.update(menu.hidden ? dt : 0, robotTarget, camera, MOODS[mood].gleam);
+  world.gators.update(menu.hidden ? dt : 0, { x: f.x, y: f.y, z: f.z, speed: dt ? moved / dt : 0, ok: playing && !napping && !mauled && !indoors }, clock, camera, scene.fog.far);
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
   world.skyline.update(clock);
@@ -830,6 +903,6 @@ window.__game = {
   go(x, z, y = 0) { player.feet.set(x, y, z); player.vy = 0; slow = 1; },
   play() { ignite(); powerAt = null; U.power.value = 900; },
   mood(i) { mood = i; applyMood(); },
-  camp, campAct, get napping() { return napping; }, get moodNow() { return mood; },
+  camp, campAct, maul, get bites() { return bites; }, get mauled() { return mauled; }, get napping() { return napping; }, get moodNow() { return mood; },
   quality(i) { quality = i; chosen = String(i); applyQuality(); },
 };

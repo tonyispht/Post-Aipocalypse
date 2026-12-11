@@ -90,6 +90,17 @@ export function makeAudio() {
         for (let i = 0; i < 5; i++) burst(1800, 4, 0.1 * k, 0.05, 'bandpass', i * 0.5);
       } else if (kind === 'wake') { tone(90, 720, 0.1 * k, 1.1, 0, 'triangle'); tone(1440, 1440, 0.05 * k, 0.2, 1.1); }
     },
+    /** an alligator: a hiss (the warning before a charge), a splash (startled, or sliding under), the jaws snapping shut; distance in metres */
+    gator(kind, distance) {
+      const range = 60;
+      if (distance > range) return;
+      const k = (1 - distance / range) / (1 + distance * 0.1);
+      if (kind === 'hiss') { burst(3200, 0.7, 0.3 * k, 0.9, 'highpass'); burst(1400, 1.2, 0.2 * k, 0.8); tone(95, 60, 0.18 * k, 1, 0, 'sawtooth'); }
+      else if (kind === 'splash') { burst(900, 0.6, 0.35 * k, 0.5, 'lowpass'); burst(2200, 0.8, 0.2 * k, 0.3, 'bandpass', 0.05); burst(500, 1, 0.2 * k, 0.4, 'lowpass', 0.2); }
+      else if (kind === 'snap') { burst(2600, 2, 0.45 * k, 0.07); burst(420, 1, 0.4 * k, 0.16, 'lowpass', 0.02); tone(120, 50, 0.3 * k, 0.25); }
+    },
+    /** the bite itself, heard from inside: crunch, a heavy thump, a ringing in the ears */
+    bite() { burst(2200, 1.5, 0.5, 0.09); burst(300, 1, 0.55, 0.4, 'lowpass', 0.03); tone(90, 34, 0.6, 0.8, 0.03); tone(2300, 2100, 0.04, 2.4, 0.4, 'sine'); },
     /** the cell door slamming and locking */
     jail() { tone(150, 55, 0.5, 0.7); burst(800, 2, 0.35, 0.35); burst(2400, 6, 0.25, 0.12, 'bandpass', 0.4); tone(300, 200, 0.12, 0.2, 0.55, 'square'); },
     /** drifting off */
