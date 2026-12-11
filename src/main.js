@@ -18,7 +18,8 @@ import { roadX, setForestSeed, swampAt } from './forestmap.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
-import { Climber } from './climb.js';
+import { Climber, standOnCrown } from './climb.js';
+import { onCrown } from './giants.js';
 import { makeCourtyard } from './courtyard.js';
 import { Cameras, gleamCameras } from './cameras.js';
 import { Feeds } from './feeds.js';
@@ -290,6 +291,7 @@ let spotLeft = false; // has he moved off the start this session?
 function saveSpot() {
   if (!world || phase !== 'play' || jail || napping || climber.on || !player.onFloor) return;
   const f = player.feet;
+  if (onCrown(f, world.wilds.giants())) return; // a tree crown isn't built yet when the game loads
   if (!spotLeft && Math.hypot(f.x - PITCH / 2, f.z - 14) < 4) return; // still standing at the start: nothing to save yet
   spotLeft = true;
   store.set(SPOT_KEY, JSON.stringify({ seed: world.seed, x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2), yaw: +yaw.toFixed(3) }));
@@ -701,6 +703,7 @@ function frame(now) {
   const f = player.feet, ox = f.x, oz = f.z, oy = f.y;
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   if (!playing) climber.reset();
+  const giants = world.wilds.giants();
   if (climber.on) {
     // hanging on the ivy: forward/back climbs, sideways shuffles, Space lets go
     if (keys.has('Space')) { f.x += climber.nx * 0.5; f.z += climber.nz * 0.5; climber.release(player); }
@@ -708,6 +711,7 @@ function frame(now) {
   } else {
     climber.step(dt, f, player, 0, 0, rx, rz, null); // ticks the cooldown
     player.step(dt, vx, vz, world.towers.bodies());
+    standOnCrown(f, player, giants);
     world.towers.block(f);
     world.solids.push(f);
     bump(f);
@@ -716,6 +720,7 @@ function frame(now) {
       const bodies = world.towers.bodies(), blocked = (f.x - ox) * -sin + (f.z - oz) * -cos < speed * dt * 0.4; // little progress into the wall, even if sliding along it
       if (blocked && climber.tryGrab(f, -sin, -cos, player, bodies)) { /* hanging on the wall */ }
       else if ((blocked || climber.atEdge(f, -sin, -cos, bodies)) && climber.tryDescend(f, -sin, -cos, player, bodies)) yaw = Math.atan2(climber.nx, climber.nz); // swung over the edge: now facing the wall
+      else if (giants.length && (climber.tryGrabTree(f, -sin, -cos, player, giants) || climber.tryDescendTree(f, -sin, -cos, player, giants))) yaw = Math.atan2(climber.nx, climber.nz); // onto a giant tree's vines, facing the trunk
     }
   }
   const moved = Math.hypot(f.x - ox, f.z - oz);

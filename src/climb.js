@@ -48,7 +48,17 @@ export function hits(bodies, x, y, z) {
   return false;
 }
 
-export const UP = 2.0, DOWN = 2.6, SHIFT = 1.2;
+export const UP = 2.0, DOWN = 2.6, SHIFT = 1.2, TREE_UP = 2.3, HAUL = 1.4;
+
+/** Standing on a giant tree's crown: hold the player on its platform (the ground code would drop him to the forest floor). */
+export function standOnCrown(f, player, giants) {
+  for (const g of giants) {
+    if (f.y > g.top + 0.05 || f.y < g.top - 0.6 || Math.hypot(f.x - g.x, f.z - g.z) > g.discR) continue;
+    f.y = g.top; player.vy = 0; player.onFloor = true;
+    return g;
+  }
+  return null;
+}
 
 export class Climber {
   constructor(grid) {
@@ -61,9 +71,11 @@ export class Climber {
     this.idle = 0;
     this.lean = 0;              // 0..1, how far you hang out from the wall
     this.cool = 0;              // brief lockout after letting go
+    this.tree = null;           // the giant tree being climbed (trunk climbing), or null on a tower wall
+    this.ang = 0;               // angle round the trunk
   }
 
-  reset() { this.latch = false; this.on = false; this.mantle = 0; this.lean = 0; this.idle = 0; this.cool = 0; }
+  reset() { this.tree = null; this.latch = false; this.on = false; this.mantle = 0; this.lean = 0; this.idle = 0; this.cool = 0; }
 
   /** Ivy within reach of the body at feet position f, looking along (dx, dz). Returns [nx, nz] or null. */
   probe(f, dx, dz) {
@@ -127,7 +139,76 @@ export class Climber {
     return false;
   }
 
+
+  /** Pushing into a giant tree's trunk: the vines cover all of it, so grab on anywhere below the crown. */
+  tryGrabTree(f, fdx, fdz, player, giants) {
+    if (this.on || this.cool > 0) return false;
+    for (const g of giants) {
+      if (f.y > g.top - 2) continue;
+      const dx = g.x - f.x, dz = g.z - f.z, d = Math.hypot(dx, dz);
+      if (d < 1e-3 || d > g.rAt(f.y) + 0.28 + 0.5 || (dx * fdx + dz * fdz) / d < 0.55) continue;
+      this.latchTree(g, Math.atan2(f.z - g.z, f.x - g.x), f, player);
+      return true;
+    }
+    return false;
+  }
+
+  /** From the crown: walk out to the rim pushing outward and swing down onto the trunk vines. */
+  tryDescendTree(f, fdx, fdz, player, giants) {
+    if (this.on || this.cool > 0 || !player.onFloor) return false;
+    for (const g of giants) {
+      if (Math.abs(f.y - g.top) > 0.3) continue;
+      const dx = f.x - g.x, dz = f.z - g.z, d = Math.hypot(dx, dz);
+      if (d < g.discR - 0.7 || d > g.discR + 0.2 || (dx * fdx + dz * fdz) / d < 0.4) continue;
+      f.y = g.top - 2.3;
+      this.latchTree(g, Math.atan2(dz, dx), f, player);
+      this.latch = true; // you were pushing forward to get here: don't climb straight back up until you let go
+      return true;
+    }
+    return false;
+  }
+
+  latchTree(g, ang, f, player) {
+    this.tree = g; this.ang = ang;
+    this.on = true; this.mantle = 0; this.pulled = 0; this.idle = 0; this.lean = 0; this.lost = 0; this.latch = false;
+    player.vy = 0; player.onFloor = false;
+    this.seatTree(f);
+  }
+
+  /** Put the feet on the trunk surface at the current angle and height. */
+  seatTree(f, r = this.tree.rAt(f.y) + 0.34) {
+    this.nx = Math.cos(this.ang); this.nz = Math.sin(this.ang);
+    f.x = this.tree.x + this.nx * r; f.z = this.tree.z + this.nz * r;
+  }
+
+  stepTree(dt, f, player, up, side, rx, rz) {
+    const g = this.tree;
+    if (this.mantle > 0) { this.haulTree(dt, f, player); return; }
+    const moving = Math.abs(up) > 0.05 || Math.abs(side) > 0.05;
+    this.idle = moving ? 0 : this.idle + dt;
+    this.lean = THREE.MathUtils.damp(this.lean, this.idle > 0.3 ? 1 : 0, 5, dt);
+    if (Math.abs(side) > 0.05) { // shuffle round the trunk, along the camera's right
+      const tx = -Math.sin(this.ang), tz = Math.cos(this.ang);
+      this.ang += side * SHIFT * (tx * rx + tz * rz) * dt / (g.rAt(f.y) + 0.34);
+    }
+    f.y += up * (up > 0 ? TREE_UP : DOWN) * dt;
+    if (f.y >= g.top - 1.8) { this.mantle = HAUL; this.y0 = f.y; this.r0 = g.rAt(f.y) + 0.34; this.seatTree(f); return; }
+    if (f.y <= 0.02) { f.y = 0; this.seatTree(f, g.rAt(0) + 0.5); player.onFloor = true; this.release(player); return; }
+    this.seatTree(f);
+  }
+
+  /** Over the top: heave up through the crown's edge onto the platform. */
+  haulTree(dt, f, player) {
+    const g = this.tree;
+    this.mantle -= dt;
+    const t = Math.min(1, 1 - this.mantle / HAUL), e = t * t * (3 - 2 * t);
+    f.y = this.y0 + (g.top - this.y0) * e;
+    this.seatTree(f, this.r0 + (g.rTop + 1.0 - this.r0) * e);
+    if (this.mantle <= 0) { f.y = g.top; player.onFloor = true; this.release(player); }
+  }
+
   release(player) {
+    this.tree = null;
     this.on = false; this.mantle = 0; this.lean = 0; this.cool = 0.5;
     player.vy = 0;
   }
@@ -138,6 +219,7 @@ export class Climber {
     if (!this.on) return;
     player.vy = 0; player.onFloor = false;
     if (this.latch) { if (up > 0) up = 0; else this.latch = false; }
+    if (this.tree) { this.stepTree(dt, f, player, up, side, rx, rz); return; }
 
     if (this.mantle > 0) { this.haul(dt, f, player, bodies); return; }
 

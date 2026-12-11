@@ -12,6 +12,7 @@ import { tint } from './greens.js';
 import { SCALE } from './wrecks.js';
 import { SIGN_KINDS } from './forest.js';
 import { homeAt } from './homes.js';
+import { growGiant, GIANT_RARITY } from './giants.js';
 
 const CH = 50;            // metres per jungle square (a multiple of the grass's 10 m)
 const RING = 1;           // squares built each way round the one you are in (3 x 3)
@@ -109,6 +110,16 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       }
       grown++;
     }
+    // now and then a giant: a far taller, thicker tree wrapped in climbable vines, with a lookout crown (own dice, so nothing else shifts)
+    const giants = [], grng = makeRng(seed, `giant:${i}:${j}`);
+    if (grng() < GIANT_RARITY) {
+      for (let n = 0; n < 12; n++) {
+        const x = grng.range(x0 + 8, x1 - 8), z = grng.range(z0 + 8, z1 - 8);
+        if (!wild(x, z) || beyond(x, z) < 30 || roadDist(x, z) < ROAD_HALF + 8 || swampAt(x, z) > 0.2 || crowded(x, z, 7)) continue;
+        giants.push(growGiant({ x, z, rng: grng, cards, solid, own }));
+        break;
+      }
+    }
     for (let n = 0; n < 16; n++) { // stones, root heaves and fallen masonry
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z) || swampAt(x, z) > 0.5) continue;
@@ -203,7 +214,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       const g = grass.add(cx, cz);
       if (g) blades.push(g);
     }
-    return { meshes, leafM, total: leafM.count, cars, standing, colliders, blades, house, clearing };
+    return { meshes, leafM, total: leafM.count, cars, standing, colliders, blades, house, clearing, giants };
   }
 
   function drop(c) {
@@ -247,6 +258,8 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
         car.visible = d < 95;
       }
     },
+    /** the giant climbing trees in the squares built so far */
+    giants() { const a = []; for (const c of live.values()) for (const g of c.giants) a.push(g); return a; },
     /** is this square of jungle built yet? */
     has(i, j) { return live.has(`${i}:${j}`); },
     dispose() { for (const c of live.values()) drop(c); live.clear(); rockShape.dispose(); rockMaterial.dispose(); woodMaterial.dispose(); },
