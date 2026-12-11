@@ -42,7 +42,7 @@ let found = 0, bold = 0, inCity = 0, dry = 0;
 for (let i = -14; i <= 14; i++) for (let j = -14; j <= 28; j++) {
   const g = cellGator(seed, i, j);
   if (!g) continue;
-  found++; if (g.kind === 'bold') bold++; if (beyond(g.x, g.z) < 70) inCity++; if (swampAt(g.x, g.z) < 0.35) dry++;
+  found++; if (g.kind === 'bold') bold++; if (beyond(g.x, g.z) < 60) inCity++; if (swampAt(g.x, g.z) < 0.25) dry++;
 }
 const km2 = (29 * 43 * CELL * CELL) / 1e6;
 stats.perKm2 = +(found / km2).toFixed(1); stats.boldShare = +(bold / Math.max(1, found)).toFixed(2);
