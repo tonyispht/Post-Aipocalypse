@@ -615,6 +615,15 @@ function campSleep() {
   }, 3400);
 }
 $('camp').onclick = () => { audio.start(); campAct(); };
+// buttons that only exist while there is something to clear away: put the fire out, pick the bedroll up
+const campFree = () => phase === 'play' && !jail && !napping && !mauled;
+$('fireout').onclick = () => { if (!campFree() || !camp.hasFire) return; camp.douse(); say('You put the fire out.'); };
+$('pickup').onclick = () => { if (!campFree() || !camp.hasRoll) return; camp.pickUp(); say('You roll up the bedroll.'); };
+function campButtons() {
+  const ok = campFree();
+  $('fireout').hidden = !(ok && camp.hasFire);
+  $('pickup').hidden = !(ok && camp.hasRoll);
+}
 // ---- night hint: once per dark period, a quiet nudge to light a fire and lay out the bedroll; fades after 8 s ----
 let nightHinted = false, nightHintWait = 0;
 const touchUI = matchMedia('(pointer: coarse)').matches;
@@ -844,6 +853,7 @@ function frame(now) {
   }
   camp.update(dt, clock);
   nightHintTick(dt, playing);
+  campButtons();
   if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
   if (playing && !napping && !climber.on && !(world.hq && world.hq.reach(f, yaw))) {
     if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');

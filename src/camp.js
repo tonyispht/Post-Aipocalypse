@@ -59,6 +59,10 @@ export function makeCamp({ scene, dot, light, environment }) {
     lay(x, z, yaw) { roll.position.set(x, 0, z); roll.rotation.y = yaw; roll.visible = true; state.roll = { x, z, yaw }; },
     /** hours pass: down to embers */
     settle() { state.burn = 0.22; },
+    /** put just the fire out (the bedroll stays) */
+    douse() { fire.visible = false; state.fire = null; light.intensity = 0; },
+    /** roll the bedroll up again (the fire stays) */
+    pickUp() { roll.visible = false; state.roll = null; },
     snuff() { fire.visible = roll.visible = false; state.fire = state.roll = null; light.intensity = 0; },
     update(dt, t, camera) {
       if (!state.fire) return;
