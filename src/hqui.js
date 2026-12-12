@@ -1,4 +1,6 @@
 // The pin pad keypad and the note on the lamp post. Plain DOM; page.html has the markup.
+import { onTap } from './tap.js';
+
 const DIGITS = /^(?:Digit|Numpad)(\d)$/;
 
 export function makeHQUI({ hq, setModal, bed, camp }) {
@@ -54,15 +56,17 @@ export function makeHQUI({ hq, setModal, bed, camp }) {
     setModal(true);
   }
   use.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-  use.onclick = activate;
+  onTap(use, activate);
 
   return {
     close,
     /** Called every frame with what is within reach: 'pad', 'note', 'bed' or 'camp' (these two with their own label) or null. */
     prompt(what, label) {
       kind = what;
-      use.hidden = !what || Boolean(open);
-      if (what) use.textContent = label || (what === 'pad' ? 'Enter code  [E]' : 'Read the note  [E]');
+      // this runs every frame: only touch the button when something changed, so it holds still under a finger
+      const hide = !what || Boolean(open), text = what ? label || (what === 'pad' ? 'Enter code  [E]' : 'Read the note  [E]') : null;
+      if (use.hidden !== hide) use.hidden = hide;
+      if (text !== null && use.textContent !== text) use.textContent = text;
     },
     /** Keyboard. Returns true when the key was taken. */
     key(e) {

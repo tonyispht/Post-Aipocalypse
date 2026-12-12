@@ -26,6 +26,7 @@ import { Feeds } from './feeds.js';
 import { makePrison } from './prison.js';
 import { HQ } from './hq.js';
 import { makeHQUI } from './hqui.js';
+import { onTap } from './tap.js';
 import { makeCamp } from './camp.js';
 import { makeGators } from './gators.js';
 import { makeGatorKit } from './models/gator-model.js';
@@ -371,7 +372,7 @@ $('next').onclick = () => { if (phase !== 'story') return; if (++page >= STORY.l
 
 // ---- menu ----
 const menu = $('menu');
-$('open').onclick = () => { keys.clear(); menu.hidden = false; };
+onTap($('open'), () => { keys.clear(); menu.hidden = false; });
 $('close').onclick = () => { menu.hidden = true; };
 function newCity(seed) {
   menu.hidden = true;
@@ -495,7 +496,7 @@ canvas.addEventListener('pointerdown', (e) => {
     pad.style.top = `${e.clientY}px`;
     knob.style.transform = '';
     pad.classList.remove('running');
-  } else if (!look) look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  } else look = { id: e.pointerId, x: e.clientX, y: e.clientY }; // the newest finger looks: a resting or forgotten one never blocks it
 });
 const locked = () => document.pointerLockElement === canvas; // desktop: the mouse is captured and looks freely
 document.addEventListener('mousemove', (e) => {
@@ -525,6 +526,12 @@ const lift = (e) => {
 };
 canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('lostpointercapture', lift);
+// phones sometimes swallow a lift (system swipe, app switch): with no fingers left on the glass, nothing is being held
+const letGo = () => { stick = null; look = null; pad.style.display = 'none'; };
+for (const type of ['touchend', 'touchcancel']) addEventListener(type, (e) => { if (!e.touches.length) letGo(); }, true);
+addEventListener('blur', letGo);
+document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 
 // ---- loop ----
 const robotTarget = new THREE.Vector3();
@@ -631,11 +638,11 @@ function campSleep() {
     say(`${hours} hours pass.`, `${MOODS[mood].name}. The fire has burned down to embers.${dawn && world.gators.petCount ? ' Your gators are hungry again.' : ''}`);
   }, 3400);
 }
-$('camp').onclick = () => { audio.start(); campAct(); };
+onTap($('camp'), () => { audio.start(); campAct(); });
 // buttons that only exist while there is something to clear away: put the fire out, pick the bedroll up
 const campFree = () => phase === 'play' && !jail && !napping && !mauled;
-$('fireout').onclick = () => { if (!campFree() || !camp.hasFire) return; camp.douse(); say('You put the fire out.'); };
-$('pickup').onclick = () => { if (!campFree() || !camp.hasRoll) return; camp.pickUp(); say('You roll up the bedroll.'); };
+onTap($('fireout'), () => { if (!campFree() || !camp.hasFire) return; camp.douse(); say('You put the fire out.'); });
+onTap($('pickup'), () => { if (!campFree() || !camp.hasRoll) return; camp.pickUp(); say('You roll up the bedroll.'); });
 function campButtons() {
   const ok = campFree();
   $('fireout').hidden = !(ok && camp.hasFire);
@@ -657,7 +664,7 @@ function feedAct() {
   else say('It gulps them down and grows.', more, 6000, true);
   savePets();
 }
-$('feed').onclick = () => feedAct();
+onTap($('feed'), feedAct);
 function feedButtons() {
   const g = feedFree() ? world.gators.feedable(player.feet.x, player.feet.z) : null;
   const label = g ? `🍖 ${Math.max(0, FEEDS_PER_DAY - feeding.fed)}` : '';
@@ -894,17 +901,20 @@ function frame(now) {
   if (phase === 'play') updateDistance(f);
   if (world.hq) {
     world.hq.update(dt, f, world.hqEntry.full);
-    hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
   }
   camp.update(dt, clock);
   nightHintTick(dt, playing);
   campButtons();
   feedButtons();
   if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
-  if (playing && !napping && !climber.on && !(world.hq && world.hq.reach(f, yaw))) {
-    if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');
-    else if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) hqui.prompt('camp', 'Lay out your bedroll  [E]');
+  // one prompt per frame: the HQ's pad or note first, else whatever the camp offers
+  const reach = world.hq?.reach(f, yaw) ?? null;
+  let what = playing && !climber.on ? reach : null, label;
+  if (playing && !napping && !climber.on && !reach) {
+    if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) { what = 'camp'; label = 'Sleep a few hours  [E]'; }
+    else if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) { what = 'camp'; label = 'Lay out your bedroll  [E]'; }
   }
+  hqui.prompt(what, label);
   world.courtyard.update(clock, renderer, camera.position);
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
