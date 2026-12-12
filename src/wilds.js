@@ -39,7 +39,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     const home = homeAt(seed, i, j);
     const near = (x, z, m) => home && Math.abs(x - home.x) < home.w / 2 + m && Math.abs(z - home.z) < home.d / 2 + m;
     const wild = (x, z) => beyond(x, z) > 1.5 && !near(x, z, 2.4); // nothing grows inside the city from here (greens.js does the city)
-    const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [];
+    const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [], crowns = [];
     const own = (c) => { colliders.push(c); addCollider(c); };
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
       const c = rng.pick(GREENS);
@@ -60,6 +60,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       solid.push(tint(trunk, '#3a3228'));
       own({ x, z, r: tall * 0.055 });
       const tx = x + lean * tall, tz = z + lean2 * tall, R = tall * rng.range(0.28, 0.4);
+      crowns.push([tx, tz, tall, R]);
       for (let bough = 0; bough < 6; bough++) {
         const ba = rng() * 6.283, bd = bough ? R * rng.range(0.5, 1.15) : 0;
         const bx = tx + Math.cos(ba) * bd, bz = tz + Math.sin(ba) * bd, by = tall * rng.range(0.68, 1.02), br = R * rng.range(0.45, 0.75);
@@ -187,6 +188,14 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       clearing = [home.x - home.w / 2 - 0.5, home.x + home.w / 2 + 0.5, home.z - home.d / 2 - 0.5, home.z + home.d / 2 + 0.5];
       mask.clear(clearing);
       house = towers.addHome(home);
+    }
+
+    // fill the gaps overhead: broad sheets of leaf between the boughs (own dice, so nothing else shifts; added last, so
+    // the lower graphics levels, which show only the first part of the cards, leave some of these out)
+    const fill = makeRng(seed, `canopy:${i}:${j}`);
+    for (const [tx, tz, tall, R] of crowns) for (let k = 0; k < 48; k++) {
+      const a = fill() * 6.283, q = Math.sqrt(fill()) * R * 1.6, c = fill.pick(GREENS), size = fill.range(1.7, 3), shade = fill.range(0.75, 1.25);
+      cards.add(tx + Math.cos(a) * q, tall * fill.range(0.74, 1.08), tz + Math.sin(a) * q, fill.range(-0.7, 0.7), 1, fill.range(-0.7, 0.7), size, size, fill() * 6.283, c[0] * shade, c[1] * shade, c[2] * shade, TILE.canopy, 0.45);
     }
 
     // put it all in the world
