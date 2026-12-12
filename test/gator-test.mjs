@@ -1,7 +1,7 @@
 // The alligators: the model builds and animates, they live in the swamps, timid ones flee, bold ones charge and bite (run: npm run test:gator).
 import * as THREE from 'three';
 import { makeGatorKit } from '../src/models/gator-model.js';
-import { Gator, cellGator, CELL } from '../src/gator-ai.js';
+import { Gator, cellGator, CELL, BABY, MAX_PET, LARGEST, FEEDS_TO_FULL, petSize } from '../src/gator-ai.js';
 import { setForestSeed, swampAt, beyond } from '../src/forestmap.js';
 
 const stats = { fail: [] };
@@ -64,7 +64,7 @@ function run(kind, plan, secs = 14) {
     const out = []; g.step(1 / 30, world(p), out); out.forEach((e) => ev.push(e)); seen.add(g.state);
     minCity = Math.min(minCity, beyond(g.x, g.z));
   }
-  return { g, ev, seen, minCity };
+  return { g, ev, seen, minCity, p };
 }
 // timid: flinches, runs, sinks; never bites
 const timid = run('timid', (p) => { p.speed = 0; });
@@ -95,6 +95,60 @@ ok(!treed.includes('hiss'), 'noticed a player high in a tree');
 // a player who is sleeping (not ok) is ignored
 const asleep = (() => { const g = new Gator(spec('bold')); const ev = []; for (let t = 0; t < 8; t += 1 / 30) g.step(1 / 30, { ...world({ x: g.x + 3, z: g.z, speed: 0 }), pok: false }, ev); return ev; })();
 ok(asleep.length === 0, `attacked a sleeping player: ${asleep}`);
+
+// ---- babies: curious and friendly, never afraid, never bite
+const babies = specs.filter((s) => s.kind === 'baby');
+ok(babies.length > 3 && babies.every((s) => s.size < BABY), `${babies.length} babies, sizes ${babies.map((s) => s.size.toFixed(2))}`);
+ok(!specs.some((s) => s.size < BABY && s.kind !== 'baby') && !specs.some((s) => s.size >= BABY && s.kind === 'baby'), 'a gator is a baby exactly when it is small');
+const baby = run('baby', (p) => { p.speed = 0; }, 20);
+const dBaby = Math.hypot(baby.g.x - baby.p.x, baby.g.z - baby.p.z);
+ok(baby.seen.has('curious') && baby.ev.includes('chirp') && !baby.ev.includes('bite') && !baby.ev.includes('hiss') && !baby.seen.has('flee') && !baby.seen.has('rush'), `baby: ${[...baby.seen]} ${baby.ev}`);
+ok(dBaby < baby.g.reach + 3, `baby stopped ${dBaby.toFixed(1)} m away, nose at ${baby.g.reach.toFixed(1)}`);
+const babyRun = run('baby', (p) => { p.speed = 7; }, 10); // a player thundering about does not scare it
+ok(!babyRun.seen.has('flee') && !babyRun.seen.has('startle'), 'a baby fled from a running player');
+
+// ---- pets: fed babies grow to twice the largest wild gator, follow, wander when he stands still
+ok(Math.abs(MAX_PET - 2 * LARGEST) < 1e-9, 'a pet tops out at twice the largest gator');
+ok(petSize(0.5, 0) === 0.5 && petSize(0.5, FEEDS_TO_FULL) === MAX_PET && petSize(0.5, 999) === MAX_PET, 'pet growth runs from its own size to the cap and stops');
+let prev = 0; for (let n = 0; n <= FEEDS_TO_FULL; n++) { const v = petSize(0.6, n); ok(v >= prev, 'pet growth went backwards'); prev = v; }
+function pet(n, base = 0.55) { const g = new Gator({ ...spec('baby'), size: petSize(base, n) }); g.pet = true; g.base = base; g.n = n; g.state = 'follow'; return g; }
+const ride = (g, plan, secs) => { // returns where it ended up and the states it went through
+  const p = { x: g.x + 4, z: g.z, speed: 0 }, seen = new Set(); let minCity = 1e9, near = 0;
+  for (let t = 0; t < secs; t += 1 / 30) {
+    plan(p, t);
+    g.step(1 / 30, { ...world(p), follow: true, idle: p.idle ?? 0 }, []); seen.add(g.state);
+    minCity = Math.min(minCity, beyond(g.x, g.z));
+    if (Math.hypot(g.x - p.x, g.z - p.z) < g.reach + 7 + g.size) near++;
+  }
+  return { p, seen, minCity, d: Math.hypot(g.x - p.x, g.z - p.z), near };
+};
+for (const n of [1, 12, FEEDS_TO_FULL]) { // from a hatchling to a giant, it keeps up with him walking away across open ground
+  const g = pet(n); g.x = 0; g.z = 400;
+  const r = ride(g, (p, t) => { p.speed = 3; p.x += 3 / 30; p.idle = 0; }, 30);
+  ok(r.d < g.reach + 5 + 0.35 * g.size + 2 && !r.seen.has('wander'), `pet n=${n} fell behind: ${r.d.toFixed(1)} m, ${[...r.seen]}`);
+}
+{ // it grows toward the size its feedings earned, after a feeding
+  const g = pet(0); g.size = 0.55; g.setSize(0.55); g.n = 12;
+  ride(g, (p) => { p.speed = 0; }, 8);
+  ok(g.size > 1.4, `pet did not grow: ${g.size.toFixed(2)}`);
+  g.n = FEEDS_TO_FULL; ride(g, (p) => { p.speed = 0; }, 20);
+  ok(Math.abs(g.size - MAX_PET) < 0.05, `fully fed pet is ${g.size.toFixed(2)}, wanted ${MAX_PET}`);
+}
+{ // when he stops it explores near him (and when he moves again it comes back to heel), never into the city and never far off
+  const g = pet(3); g.x = 0; g.z = 400;
+  const r = ride(g, (p, t) => { p.speed = 0; p.idle = t; }, 40);
+  ok(r.seen.has('wander') && r.seen.has('pause'), `pet never explored: ${[...r.seen]}`);
+  ok(r.d < 8 + 3.5 * g.size + 3, `pet strayed ${r.d.toFixed(1)} m`);
+  const back = ride(g, (p, t) => { p.speed = 3; p.x += 3 / 30; p.idle = 0; }, 20);
+  ok(back.seen.has('follow'), 'pet did not return to follow');
+}
+{ // a pet that is far from him in the city has to wait at the edge
+  const g = pet(2); g.x = 0; g.z = 400;
+  const out = []; g.step(1 / 30, { ...world({ x: 0, z: 0, speed: 0 }), follow: false }, out);
+  ok(g.state === 'wait', `pet state ${g.state} with no way to follow`);
+  const edge = pet(2); edge.x = 0; edge.z = 400; const r = ride(edge, (p) => { p.x = 0; p.z = -1000; p.speed = 5; p.idle = 0; }, 20);
+  ok(r.minCity >= 5.5, `a pet followed him into the city (${r.minCity.toFixed(1)} m past the edge)`);
+}
 
 console.log(JSON.stringify(stats));
 process.exit(stats.fail.length ? 1 : 0);

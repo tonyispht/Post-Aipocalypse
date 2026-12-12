@@ -38,6 +38,21 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage is blocked */ } },
 };
 
+// ---- baby gators: feed one and it becomes a pet that follows you. Three feedings per game day. A game day passes when you wake at dawn, or after 15 minutes of play. ----
+const PETS_KEY = 'postai-pets', FEEDS_PER_DAY = 3, DAY_SECS = 900;
+let feeding = { day: 1, fed: 0, played: 0 };
+function readPets(seed) {
+  try {
+    const s = JSON.parse(store.get(PETS_KEY));
+    if (s && s.seed === seed) { feeding = { day: s.day | 0 || 1, fed: Math.min(FEEDS_PER_DAY, Math.max(0, s.fed | 0)), played: +s.played || 0 }; return s; }
+  } catch { /* nothing saved */ }
+  feeding = { day: 1, fed: 0, played: 0 };
+  return null;
+}
+function savePets() { if (world?.gators) store.set(PETS_KEY, JSON.stringify({ seed: world.seed, ...feeding, ...world.gators.petData() })); }
+function clearPets() { store.set(PETS_KEY, ''); feeding = { day: 1, fed: 0, played: 0 }; world?.gators?.clearPets(); }
+function newDay() { feeding.day++; feeding.fed = 0; feeding.played = 0; savePets(); }
+
 const canvas = $('view');
 let renderer;
 try {
@@ -198,6 +213,7 @@ function build(seed) {
     root, seed, kit: gatorKit, cells, density: () => [0.28, 0.36, 0.5, 0.65][quality],
     hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z, s = 1, delay = 0) => addRipple(x, z, clock + delay, s), bite: () => maul() },
   });
+  gators.loadPets(readPets(seed));
   world = { seed, root, lots, mask, lamps, props, signs, wilds, gators, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
@@ -304,8 +320,8 @@ function saveSpot() {
   spotLeft = true;
   store.set(SPOT_KEY, JSON.stringify({ seed: world.seed, x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2), yaw: +yaw.toFixed(3) }));
 }
-addEventListener('pagehide', saveSpot);
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
+addEventListener('pagehide', () => { saveSpot(); savePets(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveSpot(); savePets(); } });
 function startStory() {
   audio.start();
   phase = 'story';
@@ -339,7 +355,7 @@ function ignite() {
   $('help').classList.add('show');
   setTimeout(() => $('help').classList.remove('show'), 11000);
 }
-let sayTimer;
+let sayTimer, petSaveWait = 5;
 function say(big, small = '', ms = 5500, soft = false) {
   $('say').classList.toggle('soft', soft);
   $('say').innerHTML = `<b></b><span></span>`;
@@ -362,7 +378,7 @@ function newCity(seed) {
   seed = Math.max(1, Math.floor(Math.abs(seed)) % 1000000) || 1;
   store.set('afterlight-seed', seed);
   clearSpot(); spotLeft = false;
-  camp.snuff(); clearBed(); clearHurt(); // the old camp, bedroll and bitten leg stay behind
+  camp.snuff(); clearBed(); clearHurt(); clearPets(); // the old camp, bedroll, bitten leg and pet gators stay behind
   progress = 0;
   build(seed);
   U.power.value = -10;
@@ -370,7 +386,7 @@ function newCity(seed) {
   frame.surged = false;
 }
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
-$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; clearBed(); clearHurt(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
+$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; clearBed(); clearHurt(); clearPets(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? 'Sound: On' : 'Sound: Off'; };
 
@@ -460,6 +476,7 @@ addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (hqui.key(e)) return;
   if (e.code === 'KeyF' && !e.repeat && !modal) { campAct(); return; }
+  if (e.code === 'KeyE' && !e.repeat && !modal) { feedAct(); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -609,7 +626,9 @@ function campSleep() {
     saveBed(); // this is where you wake if something drags you off
     napping = false;
     blackoutTo = 0;
-    say(`${hours} hours pass.`, `${MOODS[mood].name}. The fire has burned down to embers.`);
+    const dawn = MOODS[mood].name === 'Pale morning';
+    if (dawn) newDay();
+    say(`${hours} hours pass.`, `${MOODS[mood].name}. The fire has burned down to embers.${dawn && world.gators.petCount ? ' Your gators are hungry again.' : ''}`);
   }, 3400);
 }
 $('camp').onclick = () => { audio.start(); campAct(); };
@@ -621,6 +640,34 @@ function campButtons() {
   const ok = campFree();
   $('fireout').hidden = !(ok && camp.hasFire);
   $('pickup').hidden = !(ok && camp.hasRoll);
+}
+// ---- feeding: a baby gator (or a pet) close by can be fed. 3 a day, shared between all of them. The first feeding makes a wild baby a pet; each one after makes a pet bigger. ----
+let feedLabel = '', feedHinted = false;
+const feedFree = () => campFree() && !climber.on && !indoors && !world?.hq?.active;
+function feedAct() {
+  if (!world || !feedFree()) return;
+  const g = world.gators.feedable(player.feet.x, player.feet.z);
+  if (!g) return;
+  if (feeding.fed >= FEEDS_PER_DAY) { say('No scraps left for today.', 'Gators can only be fed three times a day. Sleep until morning, or give it time.', 6000, true); return; }
+  audio.start();
+  feeding.fed++;
+  const r = world.gators.feed(g), left = FEEDS_PER_DAY - feeding.fed, more = left ? `${left} more feeding${left === 1 ? '' : 's'} today.` : 'That is all for today.';
+  if (r.first) say('It takes the scraps and trails after you.', `A new friend. ${more}`, 6500, true);
+  else if (r.full) say('It gulps them down. It is as big as it will ever get.', more, 6500, true);
+  else say('It gulps them down and grows.', more, 6000, true);
+  savePets();
+}
+$('feed').onclick = () => feedAct();
+function feedButtons() {
+  const g = feedFree() ? world.gators.feedable(player.feet.x, player.feet.z) : null;
+  const label = g ? `🍖 ${Math.max(0, FEEDS_PER_DAY - feeding.fed)}` : '';
+  if (label === feedLabel) return;
+  feedLabel = label;
+  $('feed').hidden = !g;
+  if (g) {
+    $('feed').textContent = label;
+    if (!feedHinted && !g.pet && !feeding.fed) { feedHinted = true; say('A baby gator wants a closer look.', touchUI ? 'Tap 🍖 to feed it.' : 'Press E to feed it.', 7000, true); }
+  }
 }
 // ---- night hint: once per dark period, a quiet nudge to light a fire and lay out the bedroll; fades after 8 s ----
 let nightHinted = false, nightHintWait = 0;
@@ -852,6 +899,7 @@ function frame(now) {
   camp.update(dt, clock);
   nightHintTick(dt, playing);
   campButtons();
+  feedButtons();
   if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
   if (playing && !napping && !climber.on && !(world.hq && world.hq.reach(f, yaw))) {
     if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');
@@ -880,7 +928,12 @@ function frame(now) {
   if (phase === 'play') prison.tick(clock); // the doctor keeps walking whether or not a monitor is drawn this frame
   robotTarget.set(THREE.MathUtils.clamp(U.player.value.x, -EDGE + 1, EDGE - 1), U.player.value.y, THREE.MathUtils.clamp(U.player.value.z, -EDGE + 1, EDGE - 1)); // the bot keeps to the city
   robot.update(menu.hidden ? dt : 0, robotTarget, camera, MOODS[mood].gleam);
-  world.gators.update(menu.hidden ? dt : 0, { x: f.x, y: f.y, z: f.z, speed: dt ? moved / dt : 0, ok: playing && !napping && !mauled && !indoors }, clock, camera, scene.fog.far);
+  world.gators.update(menu.hidden ? dt : 0, { x: f.x, y: f.y, z: f.z, speed: dt ? moved / dt : 0, ok: playing && !napping && !mauled && !indoors, free: playing && !napping && !mauled && !jail && !climber.on && !indoors }, clock, camera, scene.fog.far);
+  if (playing && menu.hidden) { // game days: 15 minutes of play is one (sleeping until dawn is the other way); pets are saved every few seconds
+    feeding.played += dt;
+    if (feeding.played >= DAY_SECS) { newDay(); if (world.gators.petCount) say('A new day.', 'Your gators are hungry again.', 5000, true); }
+    if ((petSaveWait -= dt) <= 0) { petSaveWait = 5; if (world.gators.petCount || feeding.fed) savePets(); }
+  }
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
   world.skyline.update(clock);

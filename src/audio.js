@@ -97,6 +97,7 @@ export function makeAudio() {
       const k = (1 - distance / range) / (1 + distance * 0.1);
       if (kind === 'hiss') { burst(3200, 0.7, 0.3 * k, 0.9, 'highpass'); burst(1400, 1.2, 0.2 * k, 0.8); tone(95, 60, 0.18 * k, 1, 0, 'sawtooth'); }
       else if (kind === 'splash') { burst(900, 0.6, 0.35 * k, 0.5, 'lowpass'); burst(2200, 0.8, 0.2 * k, 0.3, 'bandpass', 0.05); burst(500, 1, 0.2 * k, 0.4, 'lowpass', 0.2); }
+      else if (kind === 'chirp') { if (distance > 40) return; tone(820, 1350, 0.16 * k, 0.09, 0, 'triangle'); tone(1020, 1650, 0.12 * k, 0.08, 0.13, 'triangle'); } // a baby's peep
       else if (kind === 'snap') { burst(2600, 2, 0.45 * k, 0.07); burst(420, 1, 0.4 * k, 0.16, 'lowpass', 0.02); tone(120, 50, 0.3 * k, 0.25); }
     },
     /** the bite itself, heard from inside: crunch, a heavy thump, a ringing in the ears */
