@@ -340,13 +340,14 @@ function ignite() {
   setTimeout(() => $('help').classList.remove('show'), 11000);
 }
 let sayTimer;
-function say(big, small = '') {
+function say(big, small = '', ms = 5500, soft = false) {
+  $('say').classList.toggle('soft', soft);
   $('say').innerHTML = `<b></b><span></span>`;
   $('say').firstChild.textContent = big;
   $('say').lastChild.textContent = small;
   $('say').classList.add('show');
   clearTimeout(sayTimer);
-  sayTimer = setTimeout(() => $('say').classList.remove('show'), 5500);
+  sayTimer = setTimeout(() => $('say').classList.remove('show'), ms);
 }
 $('begin').onclick = () => (loadSpot() ? ignite() : startStory());
 $('skip').onclick = $('skip2').onclick = ignite;
@@ -613,7 +614,19 @@ function campSleep() {
   }, 3400);
 }
 $('camp').onclick = () => { audio.start(); campAct(); };
-// ---- alligators: a bite leaves you limping; you wake in the city, or on the bedroll you last slept on; a second bite starts everything over in a new city ----
+// ---- night hint: once per dark period, a quiet nudge to light a fire and lay out the bedroll; fades after 8 s ----
+let nightHinted = false, nightHintWait = 0;
+const touchUI = matchMedia('(pointer: coarse)').matches;
+function nightHintTick(dt, playing) {
+  if (MOODS[mood].night < 0.5) { nightHinted = false; nightHintWait = 0; return; } // daylight: re-arm for the next dark period
+  if (nightHinted) return;
+  if (camp.hasFire && camp.hasRoll) { nightHinted = true; return; } // already set up for the night
+  if (!playing || jail || napping || mauled || climber.on || indoors || world.hq?.active) { nightHintWait = 0; return; }
+  if ((nightHintWait += dt) < 6) return; // let the intro and other messages clear first
+  nightHinted = true;
+  say('It is dark out here.', touchUI ? 'Tap 🔥 to light a campfire, tap it again to lay out your bedroll, then step onto it to rest.' : 'Press F to light a campfire, F again to lay out your bedroll, then step onto it to rest.', 8000, true);
+}
+// ---- alligators: every bite leaves you limping and you wake on the bedroll you last slept on (or in the city if you never slept); bites are unlimited ----
 const HURT_KEY = 'postai-hurt', BED_KEY = 'postai-bed';
 let bites = 0, limpK = 0, mauled = null;
 const loadHurt = (seed) => { try { const s = JSON.parse(store.get(HURT_KEY)); return s && s.seed === seed ? Math.min(1, s.bites | 0) : 0; } catch { return 0; } };
@@ -627,9 +640,9 @@ function saveBed() {
 }
 function maul() {
   if (mauled || jail || phase !== 'play') return;
-  bites++;
+  bites = 1; // the limp is all a bite costs; as many bites as it takes, no penalty beyond it
   saveHurt();
-  mauled = { t: 0, fatal: bites >= 2 };
+  mauled = { t: 0 };
   hqui.close(); hqui.prompt(null);
   keys.clear(); stick = null; look = null;
   $('pad').style.display = 'none';
@@ -637,20 +650,12 @@ function maul() {
   audio.bite();
   document.body.classList.add('mauled');
   blackoutTo = 1;
-  if (mauled.fatal) say('The water closes over you.', 'Nobody will find what is left.');
-  else say('Jaws clamp down on your leg.', 'Everything goes dark…');
-  setTimeout(wakeFromMaul, mauled.fatal ? 4200 : 3600);
+  say('Jaws clamp down on your leg.', 'Everything goes dark…');
+  setTimeout(wakeFromMaul, 3600);
 }
 function wakeFromMaul() {
-  const fatal = mauled && mauled.fatal;
   mauled = null;
   document.body.classList.remove('mauled');
-  if (fatal) { // the second bite: the old city, the camp and everything walked so far are lost
-    newCity(1 + Math.floor(Math.random() * 999999));
-    blackoutTo = 0;
-    say('You wake in a strange new city.', 'Nothing here knows you, and the old one is gone. Stay out of the swamps.');
-    return;
-  }
   const bed = loadBed();
   climber.reset();
   player.vy = 0; pitch = 0.12;
@@ -666,7 +671,7 @@ function wakeFromMaul() {
   world.gators.calmAll();
   applyMood();
   blackoutTo = 0;
-  const hurt = 'Your leg is torn open and you limp. One more bite and you start over.';
+  const hurt = 'Your leg is torn open and you limp. Stay out of the swamps.';
   if (bed) say('You wake on your bedroll.', `The fire has burned down to embers. ${hurt}`);
   else say('You wake in the city.', `You dragged yourself back to where it began. ${hurt}`);
 }
@@ -837,6 +842,7 @@ function frame(now) {
     hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
   }
   camp.update(dt, clock);
+  nightHintTick(dt, playing);
   if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
   if (playing && !napping && !climber.on && !(world.hq && world.hq.reach(f, yaw))) {
     if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');
