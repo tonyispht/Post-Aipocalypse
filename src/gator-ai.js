@@ -22,9 +22,17 @@ export function cellGator(seed, i, j) {
     if (beyond(x, z) < 70) continue;
     const s = swampAt(x, z);
     if (s < 0.35 || s > 0.97) continue; // in the water, but where it is not too deep to lie
-    return { key: `${i}:${j}`, x, z, h: hash(seed, i, j, 50) * 6.283, kind: hash(seed, i, j, 51) < BOLD ? 'bold' : 'timid', size: 0.8 + hash(seed, i, j, 52) * 0.35 };
+    return { key: `${i}:${j}`, x, z, h: hash(seed, i, j, 50) * 6.283, kind: hash(seed, i, j, 51) < BOLD ? 'bold' : 'timid', size: gatorSize(hash(seed, i, j, 52), hash(seed, i, j, 53)) };
   }
   return null;
+}
+
+/** a few babies, mostly grown ones, some big, and a rare giant (about 3 to 4 times the length of the smallest) */
+export function gatorSize(r, u) {
+  if (r < 0.14) return 0.45 + u * 0.25;   // young
+  if (r < 0.62) return 0.85 + u * 0.4;    // grown
+  if (r < 0.88) return 1.4 + u * 0.7;     // big
+  return 2.3 + u * 1.2;                   // giant
 }
 
 export class Gator {
@@ -130,7 +138,7 @@ export class Gator {
       [nx, nz] = w.push(nx, nz);
       this.x = nx; this.z = nz;
       this.ripple -= dt;
-      if (sw > 0.2 && this.ripple <= 0) { this.ripple = 0.3; out.push('ripple'); }
+      if (sw > 0.2 && this.ripple <= 0) { this.ripple = 0.14; out.push('ripple'); }
     }
     this.speed = speed;
     if (this.state !== 'dive') this.y += (sink - this.y) * (1 - Math.exp(-dt * 4));

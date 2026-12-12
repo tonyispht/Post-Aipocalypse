@@ -110,10 +110,11 @@ let modal = false; // the pin pad or a note is up
 const hqui = makeHQUI({ hq: () => world && world.hq, bed: () => sleep(), camp: () => campAct(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
 const camp = makeCamp({ scene, dot, light: fireLight, environment: null });
 let ripples = 0;
+function addRipple(x, z, t, s = 1) { const R = world.ground.uniforms.ripples.value; R[ripples++ % R.length].set(x, z, t, s); }
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
   stamp: (at, vx, vz, radius) => trail.press(at, vx, vz, radius),
-  ripple: (x, z) => { if (world.mask.puddle(x, z) > 0.42) world.ground.uniforms.ripples.value[ripples++ % 12].set(x, z, clock); },
+  ripple: (x, z) => { if (world.mask.puddle(x, z) > 0.42) addRipple(x, z, clock, 1); },
   caught: () => imprison(),
 });
 
@@ -195,7 +196,7 @@ function build(seed) {
   const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, towers, mask });
   const gators = makeGators({
     root, seed, kit: gatorKit, cells, density: () => [0.28, 0.36, 0.5, 0.65][quality],
-    hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z) => world.ground.uniforms.ripples.value[ripples++ % 12].set(x, z, clock), bite: () => maul() },
+    hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z, s = 1, delay = 0) => addRipple(x, z, clock + delay, s), bite: () => maul() },
   });
   world = { seed, root, lots, mask, lamps, props, signs, wilds, gators, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
   robot.reset(world);
@@ -809,7 +810,7 @@ function frame(now) {
     walked = 0;
     const wet = f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
     audio.step(indoors ? 'floor' : wet ? 'water' : world.mask.grass(f.x, f.z) > 0.3 ? 'grass' : 'floor');
-    if (wet) world.ground.uniforms.ripples.value[frames % 12].set(f.x, f.z, clock);
+    if (wet) addRipple(f.x, f.z, clock, 1);
   }
 
   slow += dt;

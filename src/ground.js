@@ -73,13 +73,13 @@ export function makeMask(world, lots) {
   };
 }
 
-export const RIPPLES = 12;
+export const RIPPLES = 20;
 
 export function makeGround(mask, swamp) {
   const uniforms = fogUniforms();
   Object.assign(powerUniforms(uniforms), {
     mask: { value: mask.texture }, lampMap: U.lampMap, mirror: { value: null }, mirrorMatrix: { value: new THREE.Matrix4() },
-    useMirror: { value: 1 }, uSky: U.sky, ripples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector3(0, 0, -100)) },
+    useMirror: { value: 1 }, uSky: U.sky, ripples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -100, 1)) },
     ambient: { value: new THREE.Color() }, roadPh: { value: new THREE.Vector3(...roadPhases()) }, ...swamp,
   });
   const material = new THREE.ShaderMaterial({
@@ -96,7 +96,7 @@ export function makeGround(mask, swamp) {
       }`,
     fragmentShader: `
       uniform sampler2D mask, lampMap, mirror; uniform float useMirror; uniform vec3 uSky, ambient;
-      uniform vec3 ripples[${RIPPLES}];
+      uniform vec4 ripples[${RIPPLES}];
       uniform sampler2D swamp; uniform vec2 swOrigin; uniform float swSize;
       ${ROAD_GLSL}
       varying vec3 vWorld; varying vec4 vMirror;
@@ -156,11 +156,12 @@ export function makeGround(mask, swamp) {
         float puddle = max(smoothstep(0.3, 0.55, max(m.g, roadWet) + (noise2(w * 2.6) - 0.5) * 0.22) * (1.0 - green), sw);
         vec2 slope = (vec2(noise2(w * 3.1 + uTime * 0.12), noise2(w * 3.1 - uTime * 0.1 + 17.0)) - 0.5) * mix(0.07, 0.006, puddle);
         for (int i = 0; i < ${RIPPLES}; i++) {
+          float sc = clamp(ripples[i].w, 0.3, 4.0), life = 1.6 + 0.7 * clamp(sc - 1.0, 0.0, 2.0);
           float age = uTime - ripples[i].z;
-          if (age < 0.0 || age > 1.6) continue;
+          if (age < 0.0 || age > life) continue;
           vec2 d = w - ripples[i].xy;
-          float r = length(d), ring = r - age * 0.75;
-          slope += d / max(r, 0.001) * sin(ring * 34.0) * exp(-ring * ring * 60.0) * (1.0 - age / 1.6) * 0.07;
+          float r = length(d), ring = r - age * 0.75 * (0.7 + 0.45 * sc);
+          slope += d / max(r, 0.001) * sin(ring * 34.0 / sqrt(sc)) * exp(-ring * ring * 60.0 / sc) * (1.0 - age / life) * 0.07 * (0.4 + 0.9 * sc);
         }
         float wetSwamp = sw;
         vec3 view = normalize(cameraPosition - vWorld);

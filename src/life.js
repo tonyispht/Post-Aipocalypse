@@ -205,7 +205,7 @@ export function makeAir(root, dot, onDrip, ripples) {
           d.v += 9.8 * dt;
           d.y -= d.v * dt;
           if (d.y <= 0) {
-            ripples[ripple++ % N].set(d.x, d.z, t);
+            ripples[ripple++ % N].set(d.x, d.z, t, 1);
             if (!indoors) onDrip(Math.hypot(d.x - p.x, d.z - p.z));
             d.y = -1;
             d.wait = Math.random() * 1.8;
