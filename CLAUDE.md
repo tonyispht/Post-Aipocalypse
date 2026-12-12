@@ -33,7 +33,8 @@ The game starts in Deep night so the lights coming on look good. The #mood butto
 2. grep src/ for what the user mentions; don't read whole files.
 3. `npm install`, edit src/, then `npm run ship` (build plus both tests, compared with `tools/baseline.json`; only NEW failures count, the climb test has known ones).
 4. `npm run ship -- "commit message"` builds, tests, commits everything and pushes to main if nothing new broke (`--dry` previews, `--baseline` records new known-good results).
-5. Finish with both links and a one-or-two-sentence summary. No long recaps.
+5. Finish with both links, the version number (`ship` prints it, and it is shown on the title screen and in the menu so the user can verify he is playing the new build), and a one-or-two-sentence summary. No long recaps.
+6. Version: `package.json` `version` is shown in the game (`<!--VERSION-->` in page.html, filled by build.mjs). `npm run ship -- "message"` bumps the patch number on every commit by itself; for a bigger feature bump the minor in package.json first (e.g. 1.1.4 -> 1.2.0). If you ever commit without `ship`, bump it by hand.
 
 ## Tools (`tools/`, run through npm)
 - `npm run where -- <name>`: print a symbol's source by exact name (partial names list matches); `npm run where -- <file fragment>` outlines a file; no argument outlines everything. Use it instead of reading whole files. `npm run where -- --check` verifies every slice parses.

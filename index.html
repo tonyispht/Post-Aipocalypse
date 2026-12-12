@@ -26,6 +26,7 @@
   #line{margin:0;max-width:30em;min-height:7em;font:clamp(19px,5vw,26px)/1.55 Georgia,serif;text-wrap:balance;display:flex;align-items:center}
   #line.in{animation:rise 1.6s ease both}
   @keyframes rise{from{opacity:0;transform:translateY(10px);filter:blur(5px)}to{opacity:1;transform:none;filter:none}}
+  .ver{font:12px ui-monospace,monospace;opacity:.5;letter-spacing:.08em;margin:6px 0 0}h2 .ver{margin:0 0 0 8px}
   .go{min-width:190px;min-height:48px;border-color:var(--lamp)}
   .quiet{background:none;border:0;opacity:.6;text-decoration:underline}
   body[data-phase=title] .story,body[data-phase=story] .title,body[data-phase=play] .title{display:none}
@@ -33,6 +34,7 @@
 <div id="intro">
   <h1 class="title">POST-AIPOCALYPSE</h1>
   <p id="tag" class="title">The city has been dark for three hundred years.</p>
+  <p class="ver title">v1.1.1</p>
   <button id="begin" class="go title">Growing the city… 0%</button>
   <button id="skip" class="quiet title">Skip the story</button>
   <p id="line" class="story" aria-live="polite"></p>
@@ -106,7 +108,7 @@
   #menu label{font-size:12px;opacity:.7}
 </style>
 <div id="menu" role="dialog" aria-label="Menu" hidden><div>
-  <h2>Post-Aipocalypse</h2>
+  <h2>Post-Aipocalypse <span class="ver">v1.1.1</span></h2>
   <button id="random">New Game</button>
   <button id="quality">Graphics: High</button>
   <button id="sound" aria-pressed="false">Sound: On</button>

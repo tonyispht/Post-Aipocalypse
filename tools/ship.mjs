@@ -94,6 +94,14 @@ console.log('tests   nothing new broke');
 
 // 4. commit and push
 if (!message) { console.log('\n(no commit message given, so nothing was committed)'); process.exit(0); }
+if (!flag('--dry')) { // every commit gets a new patch version, shown on the title screen and in the menu (build.mjs reads package.json)
+  const pj = join(ROOT, 'package.json'), j = JSON.parse(readFileSync(pj, 'utf8')), v = j.version.split('.').map(Number);
+  v[2] = (v[2] || 0) + 1; j.version = v.join('.');
+  writeFileSync(pj, JSON.stringify(j, null, 2) + '\n');
+  const rb = await run('node', ['build.mjs']);
+  if (rb.code !== 0) fail(`build failed\n${(rb.err || rb.out).split('\n').slice(-12).join('\n')}`);
+  console.log(`version ${j.version}`);
+}
 git('add', '-A');
 const status = git('status', '--short').stdout.trim();
 if (!status) { console.log('\nNothing to commit.'); process.exit(0); }
