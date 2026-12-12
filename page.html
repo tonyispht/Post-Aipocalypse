@@ -101,22 +101,18 @@
 <style>
   #menu{position:fixed;inset:0;background:rgba(2,7,6,.7);display:flex;align-items:center;justify-content:center;padding:16px}
   #menu>div{background:#0d1a18;border:1px solid var(--rim);border-radius:16px;padding:16px;width:min(320px,100%);max-height:100%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
-  @media (max-height:500px){#menu>div{gap:6px;padding:12px}#menu button,#seed{min-height:34px}#menu h2,#menu label{display:none}}
+  @media (max-height:500px){#menu>div{gap:6px;padding:12px}#menu button{min-height:34px}#menu h2,#menu label{display:none}}
   #menu h2{margin:0;font:600 17px Georgia,serif}
   #menu label{font-size:12px;opacity:.7}
-  #seedrow{display:flex;gap:8px}
-  #seed{flex:1;min-width:0;font:inherit;font-variant-numeric:tabular-nums;color:inherit;background:#06100e;border:1px solid var(--rim);border-radius:10px;padding:0 12px;min-height:42px;-webkit-user-select:text;user-select:text}
 </style>
 <div id="menu" role="dialog" aria-label="Menu" hidden><div>
   <h2>Post-Aipocalypse</h2>
-  <label for="seed">City seed (the same number always grows the same city)</label>
-  <div id="seedrow"><input id="seed" inputmode="numeric" maxlength="6"><button id="go">Grow</button></div>
-  <button id="random">New random city</button>
+  <button id="random">New Game</button>
   <button id="quality">Graphics: High</button>
   <button id="sound" aria-pressed="false">Sound: On</button>
   <button id="full" hidden>Full screen</button>
   <button id="replay">Replay the story</button>
-  <button id="close" class="go">Back to the city</button>
+  <button id="close" class="go">Continue</button>
 </div></div>
 <!--SCRIPT-->
 </body>

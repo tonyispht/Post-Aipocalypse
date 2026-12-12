@@ -208,7 +208,6 @@ function build(seed) {
   found.clear();
   applyMood();
   applyQuality();
-  $('seed').value = seed;
   bites = loadHurt(seed); limpK = bites > 0 ? 1 : 0; // a bitten leg stays bitten across a reload
   const w = world;
   return towers.load((k) => onProgress(k)).then(() => { w.ready = true; });
@@ -370,7 +369,6 @@ function newCity(seed) {
   powerAt = clock + 2;
   frame.surged = false;
 }
-$('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
 $('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; clearBed(); clearHurt(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
