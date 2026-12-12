@@ -592,7 +592,7 @@ const lampPower = (at) => {
 // ---- the prison: caught by the sphere bot, you wake in a locked cell and can only sleep your way out ----
 const SLEEPY = 14; // seconds before you are tired enough to sleep
 let jail = null, blackout = 0, blackoutTo = 0;
-// ---- camp: build a fire, lay out a bedroll beside it, sleep a few hours (the time of day moves on) ----
+// ---- camp: a fire and a bedroll set up together; sleep a few hours (the time of day moves on) ----
 let napping = false;
 const ahead = (d) => ({ x: player.feet.x - Math.sin(yaw) * d, z: player.feet.z - Math.cos(yaw) * d });
 const near = (p, r) => p && Math.hypot(player.feet.x - p.x, player.feet.z - p.z) < r;
@@ -602,23 +602,31 @@ function campBlocked() {
   if (swampAt(a.x, a.z) > 0.25 || swampAt(player.feet.x, player.feet.z) > 0.25) return 'Too wet to light a fire here.';
   return '';
 }
+const ROLL_GAP = 2.3; // from the fire to the middle of the bedroll
+const atCamp = () => camp.hasFire && camp.hasRoll && (near(camp.state.roll, 3.5) || near(camp.state.fire, 3.5));
+function layRoll() {
+  const f = camp.state.fire, side = Math.atan2(player.feet.x - f.x, player.feet.z - f.z) + 1.7; // off to one side, still in view
+  const bx = f.x + Math.sin(side) * ROLL_GAP, bz = f.z + Math.cos(side) * ROLL_GAP;
+  camp.lay(bx, bz, Math.atan2(f.x - bx, f.z - bz) + Math.PI / 2);
+}
+/** the one camp button (and F): sleep when you are at your camp, otherwise set one up (fire and bedroll together) */
 function campAct() {
   if (napping || mauled) return;
-  if (camp.hasFire && camp.hasRoll && near(camp.state.roll, 2.2)) return campSleep();
-  if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) {
-    const f = camp.state.fire, side = Math.atan2(player.feet.x - f.x, player.feet.z - f.z) + 1.2;
-    const bx = f.x + Math.sin(side) * 2.3, bz = f.z + Math.cos(side) * 2.3;
-    camp.lay(bx, bz, Math.atan2(f.x - bx, f.z - bz) + Math.PI / 2);
-    say('You unroll the bedroll.', 'Step onto it to sleep a few hours.');
-    return;
-  }
+  if (atCamp()) return campSleep();
   const why = campBlocked();
   if (why) return say(why);
-  if (camp.hasFire) { camp.snuff(); say('You put the fire out.'); return; }
+  audio.start();
+  if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) { layRoll(); say('You unroll the bedroll.'); return; }
+  if (camp.hasRoll && !camp.hasFire && near(camp.state.roll, 5)) { // light it again where it was, beside the roll
+    const r = camp.state.roll;
+    camp.light(r.x - Math.cos(r.yaw) * ROLL_GAP, r.z + Math.sin(r.yaw) * ROLL_GAP);
+    say('You light the fire again.');
+    return;
+  }
   const a = ahead(1.8);
   camp.light(a.x, a.z);
-  audio.start();
-  say('You light a fire.', 'Stand near it and lay out your bedroll.');
+  layRoll();
+  say('You set up camp.', 'Sleep a few hours, or put the fire out (💧) or pack the bedroll (🎒).');
 }
 function campSleep() {
   napping = true;
@@ -645,6 +653,7 @@ onTap($('fireout'), () => { if (!campFree() || !camp.hasFire) return; camp.douse
 onTap($('pickup'), () => { if (!campFree() || !camp.hasRoll) return; camp.pickUp(); say('You roll up the bedroll.'); });
 function campButtons() {
   const ok = campFree();
+  $('camp').hidden = ok && atCamp(); // at camp the Sleep button takes over
   $('fireout').hidden = !(ok && camp.hasFire);
   $('pickup').hidden = !(ok && camp.hasRoll);
 }
@@ -676,7 +685,7 @@ function feedButtons() {
     if (!feedHinted && !g.pet && !feeding.fed) { feedHinted = true; say('A baby gator wants a closer look.', touchUI ? 'Tap 🍖 to feed it.' : 'Press E to feed it.', 7000, true); }
   }
 }
-// ---- night hint: once per dark period, a quiet nudge to light a fire and lay out the bedroll; fades after 8 s ----
+// ---- night hint: once per dark period, a quiet nudge to set up camp; fades after 8 s ----
 let nightHinted = false, nightHintWait = 0;
 const touchUI = matchMedia('(pointer: coarse)').matches;
 function nightHintTick(dt, playing) {
@@ -686,7 +695,7 @@ function nightHintTick(dt, playing) {
   if (!playing || jail || napping || mauled || climber.on || indoors || world.hq?.active) { nightHintWait = 0; return; }
   if ((nightHintWait += dt) < 6) return; // let the intro and other messages clear first
   nightHinted = true;
-  say('It is dark out here.', touchUI ? 'Tap 🔥 to light a campfire, tap it again to lay out your bedroll, then step onto it to rest.' : 'Press F to light a campfire, F again to lay out your bedroll, then step onto it to rest.', 8000, true);
+  say('It is dark out here.', touchUI ? 'Tap ⛺ to set up camp, then sleep until morning.' : 'Press F to set up camp, then sleep until morning.', 8000, true);
 }
 // ---- alligators: every bite leaves you limping and you wake on the bedroll you last slept on (or in the city if you never slept); bites are unlimited ----
 const HURT_KEY = 'postai-hurt', BED_KEY = 'postai-bed';
@@ -911,8 +920,7 @@ function frame(now) {
   const reach = world.hq?.reach(f, yaw) ?? null;
   let what = playing && !climber.on ? reach : null, label;
   if (playing && !napping && !climber.on && !reach) {
-    if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) { what = 'camp'; label = 'Sleep a few hours  [E]'; }
-    else if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) { what = 'camp'; label = 'Lay out your bedroll  [E]'; }
+    if (atCamp()) { what = 'camp'; label = 'Sleep a few hours  [E]'; }
   }
   hqui.prompt(what, label);
   world.courtyard.update(clock, renderer, camera.position);

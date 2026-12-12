@@ -108,7 +108,7 @@ const babyRun = run('baby', (p) => { p.speed = 7; }, 10); // a player thundering
 ok(!babyRun.seen.has('flee') && !babyRun.seen.has('startle'), 'a baby fled from a running player');
 
 // ---- pets: fed babies grow to twice the largest wild gator, follow, wander when he stands still
-ok(Math.abs(MAX_PET - 2 * LARGEST) < 1e-9, 'a pet tops out at twice the largest gator');
+ok(Math.abs(MAX_PET - LARGEST) < 1e-9, 'a pet tops out at the size of the largest wild gator');
 ok(petSize(0.5, 0) === 0.5 && petSize(0.5, FEEDS_TO_FULL) === MAX_PET && petSize(0.5, 999) === MAX_PET, 'pet growth runs from its own size to the cap and stops');
 let prev = 0; for (let n = 0; n <= FEEDS_TO_FULL; n++) { const v = petSize(0.6, n); ok(v >= prev, 'pet growth went backwards'); prev = v; }
 function pet(n, base = 0.55) { const g = new Gator({ ...spec('baby'), size: petSize(base, n) }); g.pet = true; g.base = base; g.n = n; g.state = 'follow'; return g; }
@@ -130,7 +130,7 @@ for (const n of [1, 12, FEEDS_TO_FULL]) { // from a hatchling to a giant, it kee
 { // it grows toward the size its feedings earned, after a feeding
   const g = pet(0); g.size = 0.55; g.setSize(0.55); g.n = 12;
   ride(g, (p) => { p.speed = 0; }, 8);
-  ok(g.size > 1.4, `pet did not grow: ${g.size.toFixed(2)}`);
+  ok(Math.abs(g.size - petSize(g.base, 12)) < 0.05,`pet did not grow: ${g.size.toFixed(2)}`);
   g.n = FEEDS_TO_FULL; ride(g, (p) => { p.speed = 0; }, 20);
   ok(Math.abs(g.size - MAX_PET) < 0.05, `fully fed pet is ${g.size.toFixed(2)}, wanted ${MAX_PET}`);
 }

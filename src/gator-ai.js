@@ -13,7 +13,7 @@ export const CELL = 72;          // one possible gator per cell of this size
 export const BOLD = 0.3;         // share that charge instead of fleeing
 export const BABY = 0.75;        // anything smaller than this is a baby: friendly
 export const LARGEST = 3.5;      // the largest wild gator there is (a giant tops out here, see gatorSize)
-export const MAX_PET = LARGEST * 2; // a pet stops growing at twice that
+export const MAX_PET = LARGEST;     // a pet stops growing when it is that big
 export const FEEDS_TO_FULL = 24; // feedings from baby to full size (3 a day: eight days)
 /** a pet's size after n feedings, growing by the same factor every time so each feeding is about as visible as the last */
 export const petSize = (base, n) => Math.min(MAX_PET, base * Math.pow(MAX_PET / base, clamp(n / FEEDS_TO_FULL, 0, 1)));
