@@ -106,7 +106,7 @@ export function makeGround(mask, swamp) {
       const float P = ${PITCH.toFixed(1)}, B = ${BLOCK.toFixed(1)}, EDGE = ${EDGE.toFixed(1)};
       void main(){
         vec2 w = vWorld.xz;
-        if (w.y < -EDGE - 20.0) discard; // the northern land is drawn by north.js
+        if (w.y < -EDGE - 250.0) discard; // the hills beyond are drawn by north.js
         vec4 m = texture2D(mask, w / ${SIZE.toFixed(1)} + 0.5);
         vec2 q = mod(w + P * 0.5, P) - P * 0.5, a = abs(q);
         float side = max(a.x, a.y);

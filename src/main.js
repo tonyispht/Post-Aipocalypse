@@ -15,7 +15,7 @@ import { makeSignKit } from './forest.js';
 import { makeWilds } from './wilds.js';
 import { makeSwampMap } from './swamp.js';
 import { roadX, setForestSeed, swampAt, CLEARINGS } from './forestmap.js';
-import { NZ, SUMMIT, PADS, setTerrainSeed, heightAt, floorAt, terrainStep, inWater, regionName } from './terrain.js';
+import { NZ, SUMMIT, PADS, WATER, surfaceAt, atEdge, riverDist, north as northOf, setTerrainSeed, heightAt, floorAt, terrainStep, inWater, regionName } from './terrain.js';
 import { makeNorth } from './north.js';
 import { towerSites, towerStep, towerColliders, makeWatchtowers, PARTS, TOWER_H } from './watch.js';
 import { makeSummit, summitColliders, SWITCH } from './summit.js';
@@ -207,7 +207,7 @@ function build(seed) {
   const ground = makeGround(mask, swamp.uniforms);
   root.add(ground.mesh);
   const scatter = makeScatter(root, mask, seed, lots, leaves, wrecks);
-  const grass = makeGrass(root, mask, seed);
+  const grass = makeGrass(root, mask, seed, (x, z) => (z >= NZ ? 0 : surfaceAt(x, z) < WATER + 0.1 || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 10 || atEdge(x, z) ? null : surfaceAt(x, z)));
   const skyline = makeSkyline(root, seed);
   const birds = makeBirds(root, seed);
   const air = makeAir(root, dot, () => {}, ground.uniforms.ripples.value); // drops still make ripples, but no sound
@@ -232,9 +232,9 @@ function build(seed) {
     hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z, s = 1, delay = 0) => addRipple(x, z, clock + delay, s), bite: () => maul() },
   });
   gators.loadPets(readPets(seed));
-  const north = makeNorth({ root, seed, leaves, cells, clearings: CLEARINGS });
-  const watch = makeWatchtowers(root, towerList, dot);
-  const summit = makeSummit(root, dot);
+  const north = makeNorth({ root, seed, leaves, cells, clearings: CLEARINGS, ground: ground.uniforms });
+  const watch = makeWatchtowers(root, towerList, dot, leaves);
+  const summit = makeSummit(root, dot, leaves);
   quest = loadQuest(seed);
   ladder = { at: null, deck: null, latch: false };
   land = { vy: 0, climbing: false, onFloor: true };
@@ -1055,14 +1055,14 @@ function questFrame(dt, f, playing) {
   world.summit.update(dt, clock, !ending);
   // the further north (or higher) you are, the further you can see
   const m = MOODS[mood];
-  const open = Math.max(THREE.MathUtils.smoothstep(NZ - f.z, 60, 520), flying ? 1 : 0, ladder.deck || ladder.at ? Math.min(1, (f.y - (ladder.deck || ladder.at).y) / TOWER_H) : 0);
+  const open = Math.max(THREE.MathUtils.smoothstep(NZ - f.z, 100, 700) * 0.4, flying ? 1 : 0, ladder.deck || ladder.at ? Math.min(1, (f.y - (ladder.deck || ladder.at).y) / TOWER_H) : 0);
   const see = THREE.MathUtils.lerp(m.see, 170, open);
   scene.fog.far = THREE.MathUtils.damp(scene.fog.far, see, 1.5, dt);
   if ((northWait -= dt) <= 0) {
     northWait = 0.05;
     if (f.z < NZ + scene.fog.far + 60) world.north.update(f.x, f.z, scene.fog.far);
   }
-  world.north.horizon(THREE.MathUtils.smoothstep(NZ - f.z, 350, 700) * (1 - THREE.MathUtils.smoothstep(NZ - f.z, 1350, 1480)));
+  world.north.horizon(THREE.MathUtils.smoothstep(northOf(f.z), 380, 720) * (1 - THREE.MathUtils.smoothstep(northOf(f.z), 1370, 1500)));
   // the brain speaks when you come close
   if (playing && !spoke && !quest.done && Math.hypot(f.x - SUMMIT.x, f.z - SUMMIT.z) < 14 && Math.abs(f.y - SUMMIT.y) < 3) {
     spoke = true;
@@ -1159,7 +1159,7 @@ function frame(now) {
     const up = f.z < NZ;
     const wet = up ? inWater(f.x, f.z, f.y) : f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
     audio.step(indoors || ladder.deck ? 'floor' : wet ? 'water' : up ? (f.z > SUMMIT.z + 300 && f.y < 30 ? 'grass' : 'floor') : world.mask.grass(f.x, f.z) > 0.3 ? 'grass' : 'floor');
-    if (wet && !up) addRipple(f.x, f.z, clock, 1);
+    if (wet) addRipple(f.x, f.z, clock, 1);
   }
 
   slow += dt;
@@ -1225,7 +1225,7 @@ function frame(now) {
   }
   if (QUALITY[quality].ultra) scatterLight();
   torch.position.copy(camera.position);
-  torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * (f.z < NZ ? 2.6 : 0.8), 5, dt);
+  torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * (f.z < NZ ? 1.4 : 0.8), 5, dt);
   torch.color.lerp(indoors ? TORCH_IN : TORCH_OUT, Math.min(1, dt * 4)); // a cool, grey-green light in the abandoned rooms
 
   trail.update(dt, f, mx, mz);
@@ -1246,7 +1246,14 @@ function frame(now) {
   audio.update(dt, lampNear, powerHere, Boolean(indoors));
 
   frames++;
-  if (QUALITY[quality].mirror && camera.position.z > NZ - 30 && camera.position.y < (QUALITY[quality].ultra ? 60 : 14)) mirror.render(renderer, scene, camera, world.ground);
+  const up = camera.position.z < NZ + 60; // near the hills: the river and canyon stream reflect from higher up too
+  // the mirror draws everything a second time, so up there it is only worth it where there is water in sight
+  const d = northOf(camera.position.z), water = camera.position.z > NZ - 40 || riverDist(camera.position.x, camera.position.z) < 90 || (d > 650 && d < 1190);
+  if (QUALITY[quality].mirror && water && camera.position.y < (QUALITY[quality].ultra || up ? 60 : 14)) {
+    world.north.clip(true);
+    mirror.render(renderer, scene, camera, world.ground);
+    world.north.clip(false);
+  }
   if (world.hq?.active && phase === 'play') feeds.update(renderer, scene, dt, { cameras: world.cameras.list, ground: world.ground.uniforms, sky, hide: [world.hq.inside], clock, exposure: MOODS[mood].exposure });
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);

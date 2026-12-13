@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { EDGE } from './lots.js';
-import { NORTH, cleared, ROAD_HALF, roadX, roadYaw, depth, swampAt, beyond, roadDist } from './forestmap.js';
+import { NZ, SUMMIT, heightAt, surfaceAt, slopeAt, trailX, north, atEdge } from './terrain.js';
+import { cleared, ROAD_HALF, roadX, roadYaw, depth, swampAt, beyond, roadDist } from './forestmap.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
 import { tint } from './greens.js';
@@ -38,29 +39,34 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     // a lone house in this square, if the dice say so (homes.js; its own dice, so the rest of the jungle is unchanged); nothing grows inside it
     const home = homeAt(seed, i, j);
     const near = (x, z, m) => home && Math.abs(x - home.x) < home.w / 2 + m && Math.abs(z - home.z) < home.d / 2 + m;
-    const wild = (x, z) => beyond(x, z) > 1.5 && z > NORTH && !cleared(x, z) && !near(x, z, 2.4); // nothing grows inside the city from here (greens.js does the city)
+    const wild = (x, z) => beyond(x, z) > 1.5 && !cleared(x, z) && !near(x, z, 2.4) // nothing grows inside the city from here (greens.js does the city)
+      && (z >= NZ || (heightAt(x, z) > 0.12 && Math.hypot(x - SUMMIT.x, z - SUMMIT.z) > 11)); // nor in the river, nor under the machine
+    let lift = 0; // the height of the ground under the plant being made
+    const open = (x, z) => (z < NZ ? Math.abs(x - trailX(z)) : roadDist(x, z)); // distance from the road, or up north the old track
     const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [], crowns = [];
     const own = (c) => { colliders.push(c); addCollider(c); };
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
       const c = rng.pick(GREENS);
-      cards.add(x, y, z, nx, ny, nz, size, size, rng.range(-0.5, 0.5), c[0] * shade, c[1] * shade, c[2] * shade, tile, sway);
+      cards.add(x, y + lift, z, nx, ny, nz, size, size, rng.range(-0.5, 0.5), c[0] * shade, c[1] * shade, c[2] * shade, tile, sway);
     };
     const shrub = (x, z, size, tile = rng() < 0.42 ? TILE.fern : rng() < 0.4 ? TILE.broad : TILE.canopy) => {
       const n = tile === TILE.canopy ? 7 : 4;
+      lift = surfaceAt(x, z);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rng(), r = tile === TILE.canopy ? size * 0.4 : size * 0.12;
         leaf(x + Math.cos(a) * r, size * (tile === TILE.canopy ? rng.range(0.25, 0.7) : 0.46), z + Math.sin(a) * r, Math.cos(a), 0.3, Math.sin(a), size, tile, rng.range(0.85, 1.35), 0.22);
       }
     };
     const tree = (x, z, tall) => {
+      lift = surfaceAt(x, z);
       const lean = rng.range(-0.12, 0.12), lean2 = rng.range(-0.12, 0.12);
       const trunk = new THREE.CylinderGeometry(tall * 0.022, tall * 0.055, tall, 7, 3).translate(0, tall / 2, 0);
       const p = trunk.attributes.position;
       for (let i = 0; i < p.count; i++) { const kk = p.getY(i) / tall; p.setX(i, p.getX(i) + x + lean * tall * kk * kk); p.setZ(i, p.getZ(i) + z + lean2 * tall * kk * kk); }
-      solid.push(tint(trunk, '#3a3228'));
-      own({ x, z, r: tall * 0.055 });
+      solid.push(tint(trunk.translate(0, lift, 0), '#3a3228'));
+      own({ x, z, r: tall * 0.055, y: lift });
       const tx = x + lean * tall, tz = z + lean2 * tall, R = tall * rng.range(0.28, 0.4);
-      crowns.push([tx, tz, tall, R]);
+      crowns.push([tx, tz, tall, R, lift]);
       for (let bough = 0; bough < 6; bough++) {
         const ba = rng() * 6.283, bd = bough ? R * rng.range(0.5, 1.15) : 0;
         const bx = tx + Math.cos(ba) * bd, bz = tz + Math.sin(ba) * bd, by = tall * rng.range(0.68, 1.02), br = R * rng.range(0.45, 0.75);
@@ -71,7 +77,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
         const limb = new THREE.CylinderGeometry(0.03, tall * 0.02, 1, 5).translate(0, 0.5, 0);
         const from = new THREE.Vector3(x + lean * tall * 0.36, tall * 0.6, z + lean2 * tall * 0.36), to = new THREE.Vector3(bx, by, bz).sub(from);
         limb.scale(1, to.length(), 1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.normalize()));
-        solid.push(tint(limb.translate(from.x, from.y, from.z), '#3a3228'));
+        solid.push(tint(limb.translate(from.x, from.y + lift, from.z), '#3a3228'));
       }
       for (let y = 0.3; y < tall * 0.6; y += 0.28) { // ivy up the trunk
         const a = rng() * 6.283, kk = y / tall;
@@ -84,11 +90,12 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     for (let n = 0; n < 560; n++) {
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z)) continue;
-      const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 14);
+      const t = depth(x, z), off = open(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 14);
       if (sw > 0.55) continue;
       if (off < ROAD_HALF + 0.4 && rng() > 0.05 + 0.3 * t) continue; // a few have crept onto the tarmac
       if (rng() > (0.75 + 0.25 * t) * (0.55 + 0.45 * edge)) continue;
       if (sw > 0.12) { shrub(x, z, rng.range(0.7, 1.5), TILE.fern); continue; }
+      if (atEdge(x, z, 4)) { shrub(x, z, rng.range(0.25, 0.55)); continue; } // low growth along the drop, so you can see over
       const giant = rng() < 0.24;
       shrub(x, z, (giant ? rng.range(1.8, 3) : rng.range(0.5, 1.4) * (1 + t * 0.8)) * (off < ROAD_HALF + 0.4 ? 0.6 : 1), giant ? (rng() < 0.6 ? TILE.broad : TILE.fern) : undefined);
     }
@@ -97,15 +104,23 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     for (let n = 0; n < 380 && grown < 44; n++) {
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z)) continue;
-      const t = depth(x, z), off = roadDist(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 20);
+      const t = depth(x, z), off = open(x, z), sw = swampAt(x, z), edge = Math.min(1, beyond(x, z) / 20);
       if (off < ROAD_HALF + 1.2 + (1 - t) * 3.5 || sw > 0.5) continue;
+      if (z < NZ && (slopeAt(x, z) > 0.85 || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 30)) continue;
+      // canyon country: keep the big trees off the rims, so you can see over the edge, and thin them on the floor so the walls show
+      let small = 1;
+      if (z < NZ && north(z) > 660 && north(z) < 1140) {
+        const h = heightAt(x, z);
+        if (Math.abs(heightAt(x + 7, z) - h) > 9 || Math.abs(heightAt(x - 7, z) - h) > 9) continue;
+        if (h < 6) { if (rng() < 0.85) continue; small = 0.5; } // only a few young trees down there
+      }
       if (rng() > (0.7 + 0.3 * t) * (0.45 + 0.55 * edge)) continue;
       if (sw > 0.2 && rng() > 0.35) continue;
       if (crowded(x, z, 1.3)) continue;
-      const tall = rng.range(8, 15) * (1 + t * 0.45) * (sw > 0.2 ? 0.8 : 1);
+      const tall = rng.range(8, 15) * (1 + t * 0.45) * (sw > 0.2 ? 0.8 : 1) * small;
       tree(x, z, tall);
       // lianas hanging from the canopy
-      for (let l = rng.int(2, 5); l > 0; l--) {
+      for (let l = small < 1 ? 0 : rng.int(2, 5); l > 0; l--) {
         const a = rng() * 6.283, d = tall * rng.range(0.15, 0.35), lx = x + Math.cos(a) * d, lz = z + Math.sin(a) * d, top = tall * rng.range(0.6, 0.85), len = rng.range(2, top - 0.8);
         for (let y = top; y > top - len; y -= 0.45) leaf(lx + Math.sin(y * 1.3) * 0.1, y, lz + Math.cos(y * 1.1) * 0.1, Math.cos(a + y), 0.05, Math.sin(a + y), 0.5, TILE.ivy, 0.95, 0.35);
       }
@@ -116,7 +131,8 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     if (grng() < GIANT_RARITY) {
       for (let n = 0; n < 12; n++) {
         const x = grng.range(x0 + 8, x1 - 8), z = grng.range(z0 + 8, z1 - 8);
-        if (!wild(x, z) || beyond(x, z) < 30 || roadDist(x, z) < ROAD_HALF + 8 || swampAt(x, z) > 0.2 || crowded(x, z, 7)) continue;
+        if (z < NZ + 20 || !wild(x, z) || beyond(x, z) < 30 || roadDist(x, z) < ROAD_HALF + 8 || swampAt(x, z) > 0.2 || crowded(x, z, 7)) continue;
+        lift = 0;
         giants.push(growGiant({ x, z, rng: grng, cards, solid, own }));
         break;
       }
@@ -124,12 +140,13 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     for (let n = 0; n < 16; n++) { // stones, root heaves and fallen masonry
       const x = rng.range(x0, x1), z = rng.range(z0, z1);
       if (!wild(x, z) || swampAt(x, z) > 0.5) continue;
-      rubble.push([x, z, rng.range(0.2, 0.9) * (1 + depth(x, z))]);
+      rubble.push([x, z, rng.range(0.2, 0.9) * (1 + depth(x, z)), surfaceAt(x, z)]);
     }
 
     // old cars: in the lanes, across the road, in pile-ups and in the ditches
     const park = (x, z, yaw, sunk = 0) => {
       if (crowded(x, z, 4)) return;
+      lift = 0;
       const car = new THREE.Mesh(wrecks.far, wrecks.materials[Math.floor(rng() * wrecks.materials.length)]);
       car.position.set(x, rng.range(-0.12, -0.06) - sunk, z);
       car.rotation.set(sunk ? rng.range(-0.18, 0.18) : 0, yaw, rng.range(-0.04, 0.04) + (sunk ? rng.range(-0.25, 0.25) : 0), 'YXZ');
@@ -193,9 +210,9 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     // fill the gaps overhead: broad sheets of leaf between the boughs (own dice, so nothing else shifts; added last, so
     // the lower graphics levels, which show only the first part of the cards, leave some of these out)
     const fill = makeRng(seed, `canopy:${i}:${j}`);
-    for (const [tx, tz, tall, R] of crowns) for (let k = 0; k < 48; k++) {
+    for (const [tx, tz, tall, R, base] of crowns) for (let k = 0; k < 48; k++) {
       const a = fill() * 6.283, q = Math.sqrt(fill()) * R * 1.6, c = fill.pick(GREENS), size = fill.range(1.7, 3), shade = fill.range(0.75, 1.25);
-      cards.add(tx + Math.cos(a) * q, tall * fill.range(0.74, 1.08), tz + Math.sin(a) * q, fill.range(-0.7, 0.7), 1, fill.range(-0.7, 0.7), size, size, fill() * 6.283, c[0] * shade, c[1] * shade, c[2] * shade, TILE.canopy, 0.45);
+      cards.add(tx + Math.cos(a) * q, base + tall * fill.range(0.74, 1.08), tz + Math.sin(a) * q, fill.range(-0.7, 0.7), 1, fill.range(-0.7, 0.7), size, size, fill() * 6.283, c[0] * shade, c[1] * shade, c[2] * shade, TILE.canopy, 0.45);
     }
 
     // put it all in the world
@@ -205,13 +222,13 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     if (solid.length) meshes.push(new THREE.Mesh(mergeGeometries(solid), woodMaterial));
     if (rubble.length) {
       const rocks = new THREE.InstancedMesh(rockShape, rockMaterial, rubble.length), o = new THREE.Object3D();
-      rubble.forEach(([x, z, s], i) => {
-        o.position.set(x, s * 0.12, z);
+      rubble.forEach(([x, z, s, y], i) => {
+        o.position.set(x, y + s * 0.12, z);
         o.rotation.set(rng() * 3, rng() * 3, rng() * 3);
         o.scale.set(s * rng.range(0.7, 1.8), s * rng.range(0.25, 0.8), s * rng.range(0.7, 1.4));
         o.updateMatrix();
         rocks.setMatrixAt(i, o.matrix);
-        if (s > 0.9) own({ x, z, r: s * 0.5, h: s });
+        if (s > 0.9) own({ x, z, r: s * 0.5, y, h: s });
       });
       rocks.frustumCulled = false;
       meshes.push(rocks);
@@ -219,7 +236,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     root.add(...meshes);
     const blades = [];
     for (let cz = z0 / 10; cz < z1 / 10; cz++) for (let cx = x0 / 10; cx < x1 / 10; cx++) {
-      if ((cz + 1) * 10 <= NORTH || (cx >= -CITY_GRASS && cx < CITY_GRASS && cz >= -CITY_GRASS && cz < CITY_GRASS)) continue; // the city's grass is already there
+      if (cx >= -CITY_GRASS && cx < CITY_GRASS && cz >= -CITY_GRASS && cz < CITY_GRASS) continue; // the city's grass is already there
       const g = grass.add(cx, cz);
       if (g) blades.push(g);
     }
@@ -247,7 +264,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       for (let i = ic - RING; i <= ic + RING; i++) for (let j = jc - RING; j <= jc + RING; j++) {
         if (live.has(`${i}:${j}`)) continue;
         const far = Math.max(Math.abs(i * CH + CH / 2), Math.abs(j * CH + CH / 2)) - CH / 2;
-        if (far < EDGE - 40 || (j + 1) * CH <= NORTH) continue; // the northern land grows its own (north.js)
+        if (far < EDGE - 40) continue;
         const d = Math.hypot(i - ic, j - jc);
         if (d < bd) { bd = d; best = [i, j]; }
       }

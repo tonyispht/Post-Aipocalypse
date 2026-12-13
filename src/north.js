@@ -4,79 +4,98 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { NOISE_GLSL, U, fogUniforms } from './shared.js';
+import { RIPPLES } from './ground.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh } from './materials.js';
 import { tint } from './greens.js';
-import { NZ, SUMMIT, WATER, heightAt, north, trailX, riverDist, vnoise } from './terrain.js';
+import { NZ, SUMMIT, WATER, heightAt, north, trailX, vnoise, canyonCut } from './terrain.js';
 
 const CH = 64;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const C = (hex) => new THREE.Color(hex);
-const GRASS = C('#3f5a24'), MOSS = C('#2b4420'), DIRT = C('#6a5034'), SAND = C('#8a7a55'), BED = C('#2a3026'),
-  ROCK = C('#6d6c66'), RED = C('#8a5136'), RED2 = C('#a8704a'), SCREE = C('#77736a'), SNOW = C('#d5dde2');
+const rgb = (r, g, b) => new THREE.Color().setRGB(r, g, b); // the same linear numbers the flat jungle floor uses
+const MOULD = rgb(0.018, 0.028, 0.01), MOSS = rgb(0.04, 0.08, 0.016), BRIGHT = rgb(0.06, 0.11, 0.02), EARTH = rgb(0.07, 0.045, 0.022),
+  BED = rgb(0.012, 0.02, 0.012), ROCK = rgb(0.075, 0.08, 0.065), RED = rgb(0.2, 0.09, 0.048), RED2 = rgb(0.26, 0.15, 0.072);
 
-/** Ground colour from where it is, how high and how steep. */
+/** Ground colour: moss and leaf mould everywhere; bare rock only where it is too steep to hold anything, and moss creeping over that. */
 function colourAt(out, x, z, h, slope) {
-  const d = north(z), n = vnoise(x / 7, z / 7), n2 = vnoise(x / 2.3, z / 2.3);
-  out.copy(MOSS).lerp(GRASS, n);
-  if (riverDist(x, z) < 34 && h < 1.2) out.copy(h < -0.6 ? BED : SAND);
+  const d = north(z), n = vnoise(x / 7, z / 7), n2 = vnoise(x / 2.3, z / 2.3), n3 = vnoise(x / 4.1 + 9, z / 4.1);
+  out.copy(MOULD).lerp(MOSS, n).lerp(BRIGHT, smooth(0.6, 0.85, n3) * 0.7);
+  if (h < -0.05) out.lerp(BED, smooth(-0.05, -0.5, h));
   const canyon = smooth(650, 700, d) * (1 - smooth(1130, 1200, d));
-  if (canyon > 0) {
+  const steep = smooth(0.85, 1.6, slope);
+  if (steep > 0) {
     const band = (Math.sin(h * 0.9 + n * 2) + 1) / 2;
-    const rock = band > 0.5 ? RED : RED2;
-    if (slope > 0.8) out.lerp(rock, canyon);
-    else if (h < 6) out.lerp(SAND, canyon * 0.7);
-    else out.lerp(DIRT, canyon * n2 * 0.7);
+    const rock = canyon > 0.5 ? (band > 0.5 ? RED : RED2) : ROCK;
+    out.lerp(rock, steep * (1 - smooth(0.42, 0.7, n3 * 0.6 + n * 0.4) * (canyon > 0.5 ? 0.55 : 0.8)));
   }
-  if (d > 1140) out.lerp(SCREE, smooth(1140, 1280, d) * (0.45 + 0.5 * n));
-  if (slope > 0.95 && canyon < 0.5) out.lerp(ROCK, smooth(0.95, 1.4, slope));
-  if (h > 140) out.lerp(SNOW, smooth(140, 175, h + n * 18) * (slope > 1.3 ? 0.3 : 1) * (0.15 + 0.85 * smooth(0.45, 0.62, n2 * 0.5 + n * 0.5))
-    * smooth(20, 34, Math.hypot(x - SUMMIT.x, z - SUMMIT.z))); // bare, warm rock round the machine; snow in patches beyond
-  const track = 1 - smooth(1.4, 3.2, Math.abs(x - trailX(z)) + (n2 - 0.5) * 1.6);
-  if (track > 0 && h > WATER) out.lerp(DIRT, track * 0.85);
-  return out.multiplyScalar(0.85 + n2 * 0.3);
+  const track = 1 - smooth(0.9, 2.4, Math.abs(x - trailX(z)) + (n2 - 0.5) * 1.6);
+  if (track > 0 && h > WATER) out.lerp(EARTH, track * 0.6);
+  return out.multiplyScalar(0.7 + n2 * 0.6);
 }
 
-function makeTerrainMaterial() {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = U.night;
-    shader.vertexShader = 'varying vec3 vW;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = 'uniform float uNight; varying vec3 vW;\n' + NOISE_GLSL + '\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
+/** Lit the way the flat ground is (by the mood's ambient light), so there is no seam where the hills begin. */
+function makeTerrainMaterial(ground) {
+  return new THREE.ShaderMaterial({
+    fog: true, vertexColors: true, uniforms: Object.assign(fogUniforms(), { ambient: ground.ambient, uClip: { value: 0 } }),
+    vertexShader: `varying vec3 vW, vC; varying float vUp;
+      #include <fog_pars_vertex>
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vC = color; vUp = normal.y; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform vec3 ambient; uniform float uClip; varying vec3 vW, vC; varying float vUp;
+      #include <fog_pars_fragment>
+      ${NOISE_GLSL}
+      void main(){
+        if (uClip > 0.5 && vW.y < 0.03) discard; // in the mirror pass, nothing under the water may hide the reflection
         vec2 p = vW.xz + vW.y * vec2(0.37, 0.61);
-        diffuseColor.rgb *= 0.62 + 0.45 * noise2(p * 1.9) + 0.3 * noise2(p * 7.0);`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.085, 0.12) * uNight;'); // moonlight, so the ground reads at night
-  };
-  return m;
+        float grit = noise2(p * 9.0), blotch = noise2(p * 0.9);
+        vec3 c = vC * (0.45 + 0.55 * blotch + 0.55 * grit);
+        c = mix(c, vec3(0.12, 0.07, 0.02), step(0.84, noise2(p * 6.0 + 31.0)) * step(0.55, noise2(p * 0.5)) * 0.8); // fallen leaves
+        gl_FragColor = vec4(c * ambient * (0.55 + 0.45 * clamp(vUp, 0.0, 1.0)), 1.0);
+        #include <fog_fragment>
+      }`,
+  });
 }
 
-const water = () => new THREE.ShaderMaterial({
-  fog: true, transparent: true, uniforms: Object.assign(fogUniforms(), { uTime: U.time, uSky: U.sky }),
-  vertexShader: `varying vec3 vW;
+/** River and stream: the swamps' black, mirroring water, with a current and the ripples you make. */
+const water = (ground) => new THREE.ShaderMaterial({
+  fog: true,
+  uniforms: Object.assign(fogUniforms(), { uTime: U.time, uSky: U.sky, mirror: ground.mirror, mirrorMatrix: ground.mirrorMatrix, useMirror: ground.useMirror, ripples: ground.ripples }),
+  vertexShader: `uniform mat4 mirrorMatrix; varying vec3 vW; varying vec4 vMirror;
     #include <fog_pars_vertex>
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vMirror = mirrorMatrix * w; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
     }`,
-  fragmentShader: `uniform float uTime; uniform vec3 uSky; varying vec3 vW;
+  fragmentShader: `uniform float uTime, useMirror; uniform vec3 uSky; uniform sampler2D mirror; uniform vec4 ripples[${RIPPLES}]; varying vec3 vW; varying vec4 vMirror;
     #include <fog_pars_fragment>
     ${NOISE_GLSL}
     void main(){
-      vec2 p = vW.xz * vec2(0.35, 0.9) + vec2(-uTime * 0.7, 0.0);
-      float ripple = noise2(p) * 0.6 + noise2(p * 2.7 + vec2(-uTime * 0.9, 3.0)) * 0.4;
+      vec2 w = vW.xz, flow = vec2(-uTime * 0.35, uTime * 0.12);
+      vec2 slope = (vec2(noise2(w * 1.1 + flow), noise2(w * 1.1 + flow + 17.0)) - 0.5) * 0.022 + (vec2(noise2(w * 3.6 - flow * 2.0), noise2(w * 3.6 + 5.0 + flow)) - 0.5) * 0.008;
+      for (int i = 0; i < ${RIPPLES}; i++) {
+        float sc = clamp(ripples[i].w, 0.3, 4.0), life = 1.6 + 0.7 * clamp(sc - 1.0, 0.0, 2.0);
+        float age = uTime - ripples[i].z;
+        if (age < 0.0 || age > life) continue;
+        vec2 d = w - ripples[i].xy;
+        float r = length(d), ring = r - age * 0.75 * (0.7 + 0.45 * sc);
+        slope += d / max(r, 0.001) * sin(ring * 34.0 / sqrt(sc)) * exp(-ring * ring * 60.0 / sc) * (1.0 - age / life) * 0.07 * (0.4 + 0.9 * sc);
+      }
       vec3 view = normalize(cameraPosition - vW);
-      float fres = pow(1.0 - clamp(abs(view.y), 0.0, 1.0), 3.0);
-      vec3 c = mix(vec3(0.006, 0.022, 0.026), uSky * 1.6 + 0.02, fres * 0.6 + smoothstep(0.62, 0.9, ripple) * 0.5);
-      gl_FragColor = vec4(c, 0.86);
+      float fres = pow(1.0 - clamp(view.y, 0.0, 1.0), 4.0);
+      vec3 shine = uSky * 0.8;
+      if (useMirror > 0.5) shine = textureLod(mirror, vMirror.xy / vMirror.w + slope * vec2(1.0, 2.2), 0.0).rgb;
+      vec3 c = mix(vec3(0.004, 0.012, 0.01), shine, 0.55 + fres * 0.45);
+      gl_FragColor = vec4(c, 1.0);
       #include <fog_fragment>
     }`,
 });
 
-export function makeNorth({ root, seed, leaves, cells, clearings }) {
+export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
   const live = new Map();
-  const material = makeTerrainMaterial(), waterMat = water();
+  const material = makeTerrainMaterial(ground), waterMat = water(ground);
   const wood = new THREE.MeshLambertMaterial({ vertexColors: true });
   const rockMat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true });
+  const MOSSY = new THREE.Color('#4c6136'), STONE = new THREE.Color('#66705a'), REDSTONE = new THREE.Color('#7a5138');
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
   const pine = mergeGeometries([
     tint(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 6).translate(0, 1.1, 0), '#3a2c20'),
@@ -85,7 +104,7 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
     tint(new THREE.ConeGeometry(0.85, 2.2, 7).translate(0, 5.8, 0), '#2b4e2d'),
   ]);
   const key8 = (x, z) => `${Math.floor(x / 8)}:${Math.floor(z / 8)}`;
-  const clear = (x, z, m) => clearings.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + m) || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 34;
+  const clear = (x, z, m) => clearings.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + m) || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 16;
 
   /** Tile (i, j): x from i * CH, z from NZ - (j + 1) * CH to NZ - j * CH. res = metres per quad. */
   function build(i, j, res) {
@@ -123,8 +142,8 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
     full.setIndex(si);
     g.dispose();
     const meshes = [new THREE.Mesh(full, material)];
-    meshes[0].layers.set(1);
-    if (low < WATER && riverDist(x0 + CH / 2, z0 + CH / 2) < 90) {
+    meshes[0].layers.enable(1); // on both layers: the water mirrors the banks and canyon walls
+    if (low < WATER) {
       const w = new THREE.Mesh(new THREE.PlaneGeometry(CH, CH).rotateX(-Math.PI / 2).translate(x0 + CH / 2, WATER, z0 + CH / 2), waterMat);
       w.layers.set(1);
       meshes.push(w);
@@ -136,37 +155,33 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
     const own = (c) => { colliders.push(c); const k = key8(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); };
     const steep = (x, z) => Math.hypot(heightAt(x + 1.5, z) - heightAt(x - 1.5, z), heightAt(x, z + 1.5) - heightAt(x, z - 1.5)) / 3;
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => { const c2 = rng.pick(GREENS); cards.add(x, y, z, nx, ny, nz, size, size, rng.range(-0.5, 0.5), c2[0] * shade, c2[1] * shade, c2[2] * shade, tile, sway); };
-    for (let k = 0; k < 190; k++) {
+    for (let k = 0; k < 90; k++) { // only what gives the distance its shape: the jungle itself (wilds.js) fills in close by
       const x = rng.range(x0, x0 + CH), z = rng.range(z0, z1), y = heightAt(x, z), d = north(z);
       const kind = rng(), size = rng.range(0.6, 1.8);
-      if (y < WATER + 0.3 || steep(x, z) > 0.8 || clear(x, z, 1) || Math.abs(x - trailX(z)) < 3) continue;
-      if (y > 150) continue;
-      const dry = (d > 680 && d < 1160) || d > 1200;
-      if (kind < (dry ? 0.05 : 0.17) && y < 120) {
-        if (d < 640) { // broad jungle trees in the lower country
-          const tall = rng.range(7, 13);
+      if (y < WATER + 0.3 || steep(x, z) > 0.85 || clear(x, z, 1) || Math.abs(x - trailX(z)) < 3) continue;
+      if (kind < 0.3 && (canyonCut(x, z) < 0.5 || d < 660 || d > 1140)) {
+        if (d < 700 || rng() < 0.45) { // broad jungle trees, all the way up
+          const tall = rng.range(7, 13) * (y > 130 ? 0.7 : 1);
           trunks.push(tint(new THREE.CylinderGeometry(tall * 0.02, tall * 0.045, tall * 0.85, 6).translate(x, y + tall * 0.4, z), '#3a3228'));
-          for (let l = 0; l < 70; l++) { const a = rng() * 6.283, v = rng.range(-1, 1), q = Math.sqrt(1 - v * v) * tall * 0.3; leaf(x + Math.cos(a) * q, y + tall * 0.83 + v * tall * 0.18, z + Math.sin(a) * q, Math.cos(a), v + 0.3, Math.sin(a), rng.range(1.2, 2.3), TILE.canopy, 0.85 + v * 0.4, 0.45); }
+          for (let l = 0; l < 45; l++) { const a = rng() * 6.283, v = rng.range(-1, 1), q = Math.sqrt(1 - v * v) * tall * 0.32; leaf(x + Math.cos(a) * q, y + tall * 0.83 + v * tall * 0.18, z + Math.sin(a) * q, Math.cos(a), v + 0.3, Math.sin(a), rng.range(1.8, 3.1), TILE.canopy, 0.85 + v * 0.4, 0.45); }
           own({ x, z, r: tall * 0.045, y, h: tall });
         } else { const s = rng.range(0.7, 1.5); pines.push([x, y - 0.2, z, s]); own({ x, z, r: 0.2 * s, y, h: 6 * s }); }
-      } else if (kind < 0.62) {
-        if (dry && rng() < 0.6) continue;
-        const tile = rng() < 0.5 ? TILE.fern : TILE.broad;
-        for (let l = 0; l < 4; l++) { const a = (l / 4) * 6.283 + rng(); leaf(x + Math.cos(a) * size * 0.15, y + size * 0.42, z + Math.sin(a) * size * 0.15, Math.cos(a), 0.35, Math.sin(a), size, tile, dry ? 0.7 : 1.1, 0.2); }
-      } else if (kind < 0.8) {
-        const s = rng.range(0.3, 1.4) * (d > 1150 ? 1.8 : 1);
+      } else if (kind < 0.45) {
+        const s = rng.range(0.3, 1.4) * (d > 1150 ? 1.6 : 1);
         rocks.push([x, y, z, s, d > 690 && d < 1150]);
         if (s > 0.9) own({ x, z, r: s * 0.55, y, h: s * 0.8 });
       }
     }
-    // hanging vines on the canyon walls, to show where a climb is
-    if (north(z0) > 640) for (let k = 0; k < 60; k++) {
-      const x = rng.range(x0, x0 + CH), z = rng.range(z0, z1), d = north(z);
-      if (d < 690 || d > 1140) continue;
+    // ivy and hanging vines over every steep face: canyon walls, river banks, the mountain's flanks
+    for (let k = 0; k < 300; k++) {
+      const x = rng.range(x0, x0 + CH), z = rng.range(z0, z1);
       const gx = heightAt(x + 1, z) - heightAt(x - 1, z), gz = heightAt(x, z + 1) - heightAt(x, z - 1), s = Math.hypot(gx, gz);
-      if (s < 8) continue;
-      let y = heightAt(x, z);
-      for (let l = 0; l < 14; l++) { const px = x - (gx / s) * l * 0.12, pz = z - (gz / s) * l * 0.12; y = heightAt(px, pz); leaf(px - (gx / s) * 0.25, y, pz - (gz / s) * 0.25, -gx / s, 0.15, -gz / s, 0.9, TILE.ivy, 0.9, 0.08); }
+      if (s < 2 || clear(x, z, 0)) continue;
+      const long = rng.int(3, 11);
+      for (let l = 0; l < long; l++) {
+        const px = x - (gx / s) * l * 0.16 + rng.range(-0.3, 0.3), pz = z - (gz / s) * l * 0.16 + rng.range(-0.3, 0.3);
+        leaf(px - (gx / s) * 0.25, heightAt(px, pz) + 0.05, pz - (gz / s) * 0.25, -gx / s, 0.35, -gz / s, rng.range(0.7, 1.4), rng() < 0.8 ? TILE.ivy : TILE.fern, rng.range(0.8, 1.2), 0.1);
+      }
     }
     if (cards.count) meshes.push(leafMesh(cards.pack(), leaves));
     if (trunks.length) meshes.push(new THREE.Mesh(mergeGeometries(trunks), wood));
@@ -176,7 +191,7 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
       const m = new THREE.InstancedMesh(rockShape, rockMat, rocks.length);
       rocks.forEach(([x, y, z, s, red], k) => {
         o.position.set(x, y + s * 0.1, z); o.rotation.set(rng() * 3, rng() * 3, rng() * 3); o.scale.set(s * rng.range(0.8, 1.6), s * rng.range(0.4, 0.9), s * rng.range(0.8, 1.4)); o.updateMatrix();
-        m.setMatrixAt(k, o.matrix); m.setColorAt(k, colour.copy(red ? RED : ROCK).multiplyScalar(rng.range(0.7, 1.15)));
+        m.setMatrixAt(k, o.matrix); m.setColorAt(k, colour.copy(red ? REDSTONE : STONE).lerp(MOSSY, rng() * 0.8).multiplyScalar(rng.range(0.7, 1.15)));
       });
       m.computeBoundingSphere();
       meshes.push(m);
@@ -229,7 +244,7 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
       for (let i = ic - ring; i <= ic + ring; i++) for (let j = Math.max(0, jc - ring); j <= jc + ring; j++) {
         const dist = Math.hypot(Math.max(0, Math.abs(x - (i + 0.5) * CH) - CH / 2), Math.max(0, Math.abs(z - (NZ - (j + 0.5) * CH)) - CH / 2));
         if (dist > reach) continue;
-        want.push([i, j, dist < 40 ? 2 : 4, dist]);
+        want.push([i, j, dist < 70 ? 2 : 4, dist]);
       }
       for (const [k, t] of live) if (Math.hypot(x - (t.i + 0.5) * CH, z - (NZ - (t.j + 0.5) * CH)) > reach + CH * 1.6) { drop(t); live.delete(k); }
       want.sort((a, b) => a[3] - b[3]);
@@ -243,6 +258,8 @@ export function makeNorth({ root, seed, leaves, cells, clearings }) {
         if (++made >= count) break;
       }
     },
+    /** for the mirror pass: leave out whatever is under the water */
+    clip(on) { material.uniforms.uClip.value = on ? 1 : 0; },
     /** fade the distant mountain in (0..1) */
     horizon(k) { far.material.uniforms.fade.value = k; far.visible = k > 0.01; },
     get tiles() { return live.size; },

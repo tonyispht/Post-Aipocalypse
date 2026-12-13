@@ -1,6 +1,9 @@
 // Watchtowers: tall timber-and-steel lookouts with a ladder on the south face. Five of them hold a piece of the radio.
 // Placement and climbing are pure (testable); makeWatchtowers draws them.
 import * as THREE from 'three';
+import { makeRng } from '../vendor/building-generator/src/core/rng.js';
+import { Cards, GREENS, TILE } from './leaf.js';
+import { leafMesh } from './materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tint } from './greens.js';
 import { EDGE, PITCH } from './lots.js';
@@ -116,7 +119,25 @@ function partModel(i, mat) {
   return m;
 }
 
-export function makeWatchtowers(root, towers, dot) {
+/** Ivy winding up the four legs of a tower, and some hanging from the deck. */
+function vines(t, leaves) {
+  const rng = makeRng(Math.round(t.x * 31 + t.z), 'tower-ivy'), cards = new Cards();
+  const leaf = (x, y, z, size, shade) => { const c = rng.pick(GREENS); cards.add(x, y, z, rng.range(-1, 1), 0.3, rng.range(-1, 1), size, size, rng() * 6.283, c[0] * shade, c[1] * shade, c[2] * shade, TILE.ivy, 0.12); };
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    const reach = rng.range(0.55, 1);
+    for (let y = -0.5; y < TOWER_H * reach; y += 0.14) {
+      const r = 2.75 - 0.95 * (y + 3) / (TOWER_H + 3); // where the leg is at this height
+      leaf(t.x + a * r + rng.range(-0.28, 0.28), t.y + y, t.z + b * r + rng.range(-0.28, 0.28), rng.range(0.35, 0.8), rng.range(0.8, 1.2));
+    }
+  }
+  for (let k = 0; k < 14; k++) { // strands off three sides of the deck (the ladder's side stays clear)
+    const side = rng.int(0, 2), u = rng.range(-DECK, DECK), x = side === 0 ? u : (side === 1 ? -DECK : DECK), z = side === 0 ? -DECK : u;
+    for (let y = 0, long = rng.range(1, 5); y < long; y += 0.2) leaf(t.x + x, t.y + TOWER_H - y, t.z + z, rng.range(0.3, 0.6), 0.95);
+  }
+  return leafMesh(cards.pack(), leaves);
+}
+
+export function makeWatchtowers(root, towers, dot, leaves) {
   const shared = structure();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const glowMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color('#2a5a55') });
@@ -145,7 +166,9 @@ export function makeWatchtowers(root, towers, dot) {
       halo = sprite('#6fffe0', 0.9, t.x - 1.3, t.y + TOWER_H + 1.15, t.z - 1.4, false);
       halo.material.opacity = 0.35;
     }
-    return { t, mesh, lantern, beacon, part, halo };
+    const ivy = vines(t, leaves);
+    root.add(ivy);
+    return { t, mesh, lantern, beacon, part, halo, ivy };
   });
   return {
     /** have: which parts are in your pack; target: the tower the objective points to */
@@ -163,6 +186,6 @@ export function makeWatchtowers(root, towers, dot) {
       for (const t of towers) if (t.part >= 0 && !have[t.part] && Math.abs(f.y - (t.y + TOWER_H)) < 0.6 && Math.hypot(f.x - (t.x - 1.3), f.z - (t.z - 1.4)) < 2.1) return t;
       return null;
     },
-    dispose() { for (const o of list) { root.remove(o.mesh, o.lantern, o.beacon); if (o.part) { root.remove(o.part, o.halo); o.part.geometry.dispose(); } } shared.dispose(); materials.forEach((m) => m.dispose()); },
+    dispose() { for (const o of list) { root.remove(o.mesh, o.lantern, o.beacon, o.ivy); o.ivy.geometry.dispose(); o.ivy.dispose(); if (o.part) { root.remove(o.part, o.halo); o.part.geometry.dispose(); } } shared.dispose(); materials.forEach((m) => m.dispose()); },
   };
 }

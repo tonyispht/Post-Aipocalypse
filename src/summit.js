@@ -1,5 +1,8 @@
 // The source of the signal: an old AI brain hanging in glowing liquid on the mountain top, and the switch that feeds it.
 import * as THREE from 'three';
+import { makeRng } from '../vendor/building-generator/src/core/rng.js';
+import { Cards, GREENS, TILE } from './leaf.js';
+import { leafMesh } from './materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tint } from './greens.js';
 import { SUMMIT } from './terrain.js';
@@ -35,7 +38,7 @@ function brainGeometry() {
   return mergeGeometries([half(1).toNonIndexed(), half(-1).toNonIndexed(), stem]);
 }
 
-export function makeSummit(root, dot) {
+export function makeSummit(root, dot, leaves) {
   const group = new THREE.Group();
   group.position.set(SUMMIT.x, SUMMIT.y, SUMMIT.z);
   root.add(group);
@@ -54,6 +57,18 @@ export function makeSummit(root, dot) {
     mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), mat(new THREE.MeshBasicMaterial({ color: '#40f0ff' })), x, 6.55, z);
   }
   mesh(new THREE.TorusGeometry(8.2, 0.13, 8, 64), metal, 0, 6.2, 0).rotation.x = Math.PI / 2;
+  // the mountain has been taking it back: ivy up the pylons, along the hoop, and over the edge of the slab
+  const rng = makeRng(SUMMIT.y, 'summit-ivy'), cards = new Cards();
+  const leaf = (x, y, z, ny, size) => { const c = rng.pick(GREENS), sh = rng.range(0.8, 1.2); cards.add(x, y, z, rng.range(-1, 1), ny, rng.range(-1, 1), size, size, rng() * 6.283, c[0] * sh, c[1] * sh, c[2] * sh, TILE.ivy, 0.14); };
+  for (let i = 0; i < 8; i++) {
+    const a = (i + 0.5) / 8 * Math.PI * 2;
+    for (let y = 0.1, high = rng.range(2.5, 6.4); y < high; y += 0.09) leaf(Math.cos(a) * 8.2 + rng.range(-0.4, 0.4), y, Math.sin(a) * 8.2 + rng.range(-0.4, 0.4), 0.3, rng.range(0.3, 0.7));
+  }
+  for (let k = 0; k < 40; k++) { const a = rng() * 6.283; for (let y = 0, long = rng.range(0.4, 2.2); y < long; y += 0.16) leaf(Math.cos(a) * 8.2, 6.2 - y, Math.sin(a) * 8.2, 0.2, rng.range(0.25, 0.5)); }
+  for (let k = 0; k < 900; k++) { const a = rng() * 6.283, r = 9.4 - Math.pow(rng(), 2) * 4.5; leaf(Math.cos(a) * r, 0.19 + rng() * 0.1, Math.sin(a) * r, 4, rng.range(0.3, 0.75)); }
+  const ivy = leafMesh(cards.pack(), leaves);
+  group.add(ivy);
+  disposables.push(ivy.geometry, ivy);
   // tank: base, glass, liquid, cap
   mesh(new THREE.CylinderGeometry(2.1, 2.5, 1.0, 32), metal, 0, 0.65, 0);
   mesh(new THREE.CylinderGeometry(2.05, 1.6, 0.7, 32), metal, 0, 5.3, 0);

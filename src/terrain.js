@@ -3,11 +3,12 @@
 // drawing (north.js), the walking (terrainStep below) and the tests all read the same ground.
 import { EDGE, PITCH } from './lots.js';
 
-export const NZ = -EDGE - 20;                 // terrain begins here; south of it the ground is flat (y = 0)
+export const FLAT = 250;                      // the original jungle and its swamps run this far north of the city
+export const NZ = -EDGE - FLAT;               // terrain begins here; south of it the ground is flat (y = 0)
 export const MILE = 1609.34;
 export const SUMMIT = { x: PITCH / 2, z: -(EDGE + MILE), y: 200 };
 export const SUMMIT_FLAT = 30;
-export const WATER = 0.2;                     // river surface
+export const WATER = 0;                       // river surface: level with the ground's mirror, so it reflects like the swamps
 export const SWIM_DEPTH = 1.15;               // how far under the surface your feet hang when swimming
 export const RIVER_AT = 470, FORD_HALF = 9;
 
@@ -35,6 +36,8 @@ export function trailX(z) {
   const d = north(z), k = smooth(0, 200, d) * (1 - smooth(1280, 1540, d));
   return PITCH / 2 + k * (70 * Math.sin(d / 230 + PH[0]) + 28 * Math.sin(d / 97 + PH[1]));
 }
+/** The canyon stream: it wanders from side to side across the old track. */
+export const creekX = (z) => trailX(z) + 7 * Math.sin(north(z) / 29);
 /** The river's middle line, as metres north of the city. */
 export const riverAt = (x) => RIVER_AT + 34 * Math.sin(x / 140 + PH[2]) + 12 * Math.sin(x / 47 + PH[0]);
 export const riverDist = (x, z) => Math.abs(north(z) - riverAt(x));
@@ -62,7 +65,7 @@ export function heightAt(x, z) {
 }
 
 function rawHeight(x, z) {
-  const d = north(z), ramp = smooth(24, 150, d);
+  const d = north(z), ramp = smooth(FLAT + 4, FLAT + 110, d);
   const off = Math.abs(x - trailX(z)), nearTrail = 1 - smooth(6, 40, off);
   // rolling hills, gentler along the track
   let h = ramp * (vnoise(x / 95, z / 95) * 22 + vnoise(x / 31, z / 31) * 5 - 7) * (1 - 0.55 * nearTrail);
@@ -78,7 +81,9 @@ function rawHeight(x, z) {
   const plateau = smooth(655, 700, d) * (1 - smooth(1110, 1200, d));
   if (plateau > 0) {
     const top = 28 + vnoise(x / 60, z / 60) * 7 + vnoise(x / 13, z / 13) * 1.6;
-    const floor = 1.2 + vnoise(x / 11, z / 11) * 1.3;
+    const bank = 0.35 + vnoise(x / 11, z / 11) * 0.8;
+    const creek = 1 - smooth(2.2, 4.6, Math.abs(x - creekX(z)));
+    const floor = mix(bank, -0.5, creek);                  // a shallow stream winds along the canyon floor
     const cut = canyonCut(x, z);
     h = mix(h, mix(top, floor, cut), plateau);
   }
@@ -101,7 +106,25 @@ export function floorAt(x, z) {
   const h = heightAt(x, z);
   return h < WATER - SWIM_DEPTH && riverDist(x, z) < 45 ? WATER - SWIM_DEPTH : h;
 }
-export const inWater = (x, z, y) => z < NZ && riverDist(x, z) < 45 && y < WATER - 0.1;
+export const inWater = (x, z, y) => z < NZ && y < WATER - 0.1;
+
+/** The ground exactly as it is drawn near you (2 m triangles, north.js), so plants and grass sit on it. */
+export function surfaceAt(x, z) {
+  if (z >= NZ) return 0;
+  const x0 = Math.floor(x / 2) * 2, z0 = NZ - Math.ceil((NZ - z) / 2) * 2;
+  const u = (x - x0) / 2, v = (z - z0) / 2;
+  const b = heightAt(x0 + 2, z0), c = heightAt(x0, z0 + 2);
+  if (u + v <= 1) { const a = heightAt(x0, z0); return a + (b - a) * u + (c - a) * v; }
+  const d = heightAt(x0 + 2, z0 + 2);
+  return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+/** Is there a drop within m metres? (so growth is kept low at a cliff edge) */
+export function atEdge(x, z, m = 3) {
+  if (z >= NZ) return false;
+  const h = heightAt(x, z) - 7;
+  return heightAt(x + m, z) < h || heightAt(x - m, z) < h || heightAt(x, z + m) < h || heightAt(x, z - m) < h;
+}
+export const slopeAt = (x, z) => Math.hypot(heightAt(x + 1.2, z) - heightAt(x - 1.2, z), heightAt(x, z + 1.2) - heightAt(x, z - 1.2)) / 2.4;
 
 export const CLIMB = 3.6;
 const WALL = 0.75; // a rise of this much half a metre ahead is a rock face, not a slope

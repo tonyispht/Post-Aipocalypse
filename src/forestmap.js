@@ -6,7 +6,7 @@ export const ROAD_X = PITCH / 2;       // the street it grows out of
 export const ROAD_HALF = 4;            // 8 m wide
 export const FOREST_HALF = 62;         // (old) half-width of the forest strip along the road; the jungle is now endless on every side
 
-export const NORTH = -EDGE - 20;      // beyond this the hills, river and mountain take over (terrain.js)
+export const NORTH = -EDGE - 250;     // beyond this the ground rises (terrain.js NZ): no more flat swamps
 export const CLEARINGS = [];           // { x, z, r }: nothing grows or floods here (the watchtowers)
 export const cleared = (x, z, m = 0) => CLEARINGS.some((c) => Math.abs(x - c.x) < c.r + m && Math.abs(z - c.z) < c.r + m);
 
@@ -65,7 +65,7 @@ export function swampAt(x, z) {
 /** Grass density out here (the same numbers the blades and the ground shader read). */
 export function forestGrass(x, z) {
   const out = beyond(x, z);
-  if (out <= -6 || z < NORTH || cleared(x, z, -3)) return 0;
+  if (out <= -6 || cleared(x, z, -3)) return 0;
   const t = depth(x, z), off = roadDist(x, z);
   const n = vnoise(x / 6, z / 6) * 0.6 + vnoise(x / 1.7, z / 1.7) * 0.4;
   if (off < ROAD_HALF - 0.4) return Math.max(0, (n - 0.55) * 1.4 * (0.3 + t) + (off > ROAD_HALF - 1.4 ? 0.12 * t : 0)); // the carriageway: tufts in the cracks

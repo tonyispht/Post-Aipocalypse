@@ -85,7 +85,7 @@ function grassMaterial() {
   return new THREE.ShaderMaterial({
     fog: true, side: THREE.DoubleSide, uniforms,
     vertexShader: `
-      attribute vec4 spot; attribute float h;
+      attribute vec4 spot; attribute float h, lift;
       uniform float uTime; uniform vec3 uPlayer; uniform sampler2D trail, lampMap;
       varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ; varying vec3 vAt;
       #include <fog_pars_vertex>
@@ -101,7 +101,7 @@ function grassMaterial() {
         p.z += (cos(uTime * 1.4 + spot.y * 1.1) * 0.05 + (wave - 0.5) * 0.16) * bend;
         vec2 away = p.xz - uPlayer.xz;
         float d = length(away);
-        float feet = 1.0 - smoothstep(0.7, 1.4, abs(uPlayer.y));
+        float feet = 1.0 - smoothstep(0.7, 1.4, abs(uPlayer.y - lift));
         float push = (1.0 - smoothstep(0.15, 1.25, d)) * feet;
         vec2 dir = away / max(d, 0.001);
         float flat1 = push;
@@ -114,6 +114,7 @@ function grassMaterial() {
         }
         p.xz += bent * h * size * 0.62;
         p.y *= 1.0 - flat1 * 0.68 * h;
+        p.y += lift;
         vH = h; vTone = noise2(spot.xy * 0.37) + (fract(spot.z * 7.0) - 0.5) * 0.45; vFlat = flat1;
         vLamp = texture2D(lampMap, spot.xy / 256.0 + 0.5).r;
         vXZ = spot.xy;
@@ -148,7 +149,7 @@ function grassMaterial() {
   });
 }
 
-export function makeGrass(root, mask, world) {
+export function makeGrass(root, mask, world, ground = () => 0) {
   const rng = makeRng(world, 'grass');
   const material = grassMaterial();
   const clumps = [clumpGeometry(rng), clumpGeometry(rng), clumpGeometry(rng)];
@@ -156,12 +157,15 @@ export function makeGrass(root, mask, world) {
   const reach = Math.ceil(EDGE / CHUNK);
   /** One 10 m square of blades. The city's are made once; the forest's as you come to them (from their own dice, so they come out the same each time). */
   const build = (cx, cz, rng, keep = true) => {
-    const spots = [];
+    const spots = [], lifts = [];
     const sow = (rng, tries) => {
       for (let i = 0; i < tries; i++) {
         const x = (cx + rng()) * CHUNK, z = (cz + rng()) * CHUNK;
         const g = mask.grass(x, z);
         if (g < 0.08 || rng() > g) continue;
+        const y = ground(x, z);
+        if (y === null) continue; // under water
+        lifts.push(y);
         spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * (1 + 0.7 * depth(x, z)) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
       }
     };
@@ -177,7 +181,9 @@ export function makeGrass(root, mask, world) {
     g.attributes.h = base.attributes.h;
     g.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
     g.instanceCount = spots.length / 4;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((cx + 0.5) * CHUNK, 0.5, (cz + 0.5) * CHUNK), CHUNK);
+    g.setAttribute('lift', new THREE.InstancedBufferAttribute(new Float32Array(lifts), 1));
+    const low = Math.min(...lifts), high = Math.max(...lifts);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((cx + 0.5) * CHUNK, (low + high) / 2 + 0.5, (cz + 0.5) * CHUNK), CHUNK + (high - low) / 2);
     const mesh = new THREE.Mesh(g, material);
     mesh.layers.set(1);
     root.add(mesh);
