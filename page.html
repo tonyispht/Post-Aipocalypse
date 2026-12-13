@@ -116,6 +116,17 @@
   #alt button{width:56px;height:56px;font-size:22px;touch-action:none}
   #flash{position:fixed;inset:0;background:#eaf6ff;opacity:0;pointer-events:none;z-index:4}
 </style>
+<div id="cons" hidden><div id="conslog" aria-live="polite"></div><div id="consrow"><span>&gt;</span><input id="consin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command"><button id="consclose" aria-label="Close the console">✕</button></div></div>
+<style>
+  #cons{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));width:min(640px,94vw);z-index:6;background:rgba(3,10,10,.92);border:1px solid #2c4a4c;border-radius:12px;padding:10px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#cff5ea}
+  #cons[hidden]{display:none}
+  #conslog{max-height:min(42vh,300px);overflow-y:auto;white-space:pre-wrap;margin-bottom:8px}
+  #conslog .dim{color:#6f9a90}#conslog .bad{color:#ff9d84}
+  #consrow{display:flex;gap:8px;align-items:center}
+  #consrow span{color:#8fe6d0}
+  #consin{flex:1;min-width:0;background:#071313;border:1px solid #2c4a4c;border-radius:8px;color:#e8fff8;font:inherit;padding:8px}
+  #consclose{width:36px;height:36px;border-radius:8px;background:#0b1517;border:1px solid #2c4a4c;color:#cff5ea}
+</style>
 <div class="hud" id="alt" hidden><button id="up" aria-label="Fly up (Space)">▲</button><button id="down" aria-label="Fly down (C)">▼</button></div>
 <div id="flash"></div>
 <style>
@@ -128,6 +139,7 @@
 <div id="menu" role="dialog" aria-label="Menu" hidden><div>
   <h2>Post-Aipocalypse <span class="ver">v<!--VERSION--></span></h2>
   <button id="random">New Game</button>
+  <button id="openconsole">Console</button>
   <button id="quality">Graphics: High</button>
   <button id="sound" aria-pressed="false">Sound: On</button>
   <button id="full" hidden>Full screen</button>

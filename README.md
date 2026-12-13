@@ -21,6 +21,7 @@ Tonight the power came back on.
 - A locked security HQ: a pin pad beside its door, a different 4-digit code in every city (written on a note taped to a lamp post), and inside a command centre whose monitors show live views from the cameras outside, plus a fourth feed from inside the prison cell block (`src/prison.js`; every cell door is shut and locked), where a creepy doctor stands about and walks the corridor past the cell doors
 - **The story: who turned the lights on?** Climb watchtowers for the five pieces of a radio, hear what answers it, shut the cameras down from the security HQ's console, and follow the signal that switches them back on: a mile north, over hills, a wide river, deep canyons (walk the floor or climb to the rims) and up a mountain
 - A watchtower ladder, a radio, a console that works the monitors and cameras, an ending, and afterwards a dream you can fly through
+- A command console: press ` (backquote) or open Menu > Console, then type help
 - Climb the ivy up tower walls to the rooftops, and back down again
 - Four graphics levels; Ultra adds light scattering in the fog, sun rays, contact shading and thicker wet grass
 - Touch: left thumb moves (a little push walks, all the way runs), right thumb looks

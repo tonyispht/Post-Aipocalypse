@@ -22,6 +22,7 @@ import { makeSummit, summitColliders, SWITCH } from './summit.js';
 import { makeStorm, makeBedroom, BED } from './dream.js';
 import { fresh, loadQuest, saveQuest, clearQuest, partCount, hasRadio, objective } from './quest.js';
 import { hits } from './climb.js';
+import { makeConsole } from './console.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -508,6 +509,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && !e.repeat && !modal) { campAct(); return; }
   if (e.code === 'KeyE' && !e.repeat && !modal) { feedAct(); return; }
   if (e.code === 'KeyR' && !e.repeat && !modal) { useRadio(); return; }
+  if (e.code === 'Backquote' && !e.repeat && (!modal || cons.isOpen)) { e.preventDefault(); cons.toggle(); return; }
   if (e.code === 'KeyG' && !e.repeat && !modal) { toggleFly(); return; }
   if (e.code === 'Space' && flying) e.preventDefault();
   keys.add(e.code);
@@ -918,15 +920,60 @@ function restartCameras() {
   say('Remote restart.', first ? 'Something switched them back on. The signal came from the mountain, a mile north.' : 'They are back on. It will not let you keep them off.', 7000);
 }
 
-// ---- flying: only in the dream you chose to go back to ----
+// ---- flying: once you know it is a dream, you can always fly (in every city, after every reload and replay) ----
+const DREAMER = 'postai-dreamer';
+const canFly = () => { if (quest.done) return true; try { return localStorage.getItem(DREAMER) === '1'; } catch { return false; } };
 function toggleFly() {
-  if (!world || phase !== 'play' || !quest.done || room || ending || jail || mauled) return;
+  if (!world || phase !== 'play' || !canFly() || room || ending || jail || mauled) return;
   flying = !flying;
   climber.reset(); ladder.at = ladder.deck = null;
   player.vy = 0; land.vy = 0; land.climbing = false;
   if (flying) { player.feet.y += 1.2; say('You leave the ground.', touchUI ? 'Look where you want to go. ▲ and ▼ rise and sink.' : 'Look where you want to go. Space rises, C sinks.', 6000, true); }
 }
 onTap($('fly'), toggleFly);
+
+// ---- the console ----
+const QNAMES = ['low', 'medium', 'high', 'ultra'], MNAMES = { gloaming: 0, dusk: 0, morning: 1, day: 1, night: 2 };
+const cons = makeConsole({
+  setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } },
+  commands: {
+    where: { help: 'where you are', run: () => {
+      if (!world) return 'Nowhere yet.';
+      const f = player.feet, deg = ((Math.round(-yaw * 180 / Math.PI) % 360) + 360) % 360;
+      return `${$('title').textContent} · ${$('fromcity').textContent || 'in the city'}\nx ${f.x.toFixed(0)}  z ${f.z.toFixed(0)}  height ${f.y.toFixed(1)} m  facing ${deg}°`;
+    } },
+    goal: { help: 'what to do next', run: () => objective(quest, world?.hq?.unlocked).text },
+    time: { args: '[dusk|morning|night]', help: 'change the time of day', run: ([w]) => {
+      if (!(w in MNAMES)) return 'time dusk, time morning or time night';
+      mood = MNAMES[w]; applyMood(); return `It is ${MOODS[mood].name.toLowerCase()} now.`;
+    } },
+    graphics: { args: '[low|medium|high|ultra]', help: 'change the graphics level', run: ([w]) => {
+      const i = QNAMES.indexOf(w);
+      if (i < 0) return `Graphics: ${QNAMES[quality]}. Try graphics low, medium, high or ultra.`;
+      quality = i; chosen = String(i); store.set('afterlight-quality', chosen); applyQuality(); return `Graphics: ${w}.`;
+    } },
+    fly: { help: 'take off or land (once you know it is a dream)', run: () => {
+      if (!canFly()) return 'You cannot fly. Not yet.';
+      toggleFly(); return flying ? 'You are flying.' : 'You land.';
+    } },
+    sound: { args: '[on|off]', help: 'turn sound on or off', run: ([w]) => { const on = /On/.test($('sound').textContent); if (!w || (w === 'on') !== on) $('sound').click(); return $('sound').textContent; } },
+    // secret: never listed by help
+    unlockfly: { secret: true, run: () => {
+      try { localStorage.setItem(DREAMER, '1'); } catch { /* private mode */ }
+      return 'You remember: this is a dream. Press G or tap 🕊 to fly.';
+    } },
+    givepet: { secret: true, run: () => {
+      if (!world || phase !== 'play') return 'Start exploring first.';
+      const f = player.feet;
+      world.gators.loadPets({ pets: [{ base: 0.5, n: 0, x: f.x - Math.sin(yaw) * 1.8, z: f.z - Math.cos(yaw) * 1.8, h: yaw + Math.PI }] });
+      savePets();
+      return f.z > -EDGE && f.z < EDGE && f.x > -EDGE && f.x < EDGE
+        ? 'A baby gator is yours. It waits for you at the edge of the city.'
+        : 'A baby gator is yours. Feed it to make it grow.';
+    } },
+  },
+});
+$('openconsole').onclick = () => { menu.hidden = true; cons.open(); };
 const held = { up: false, down: false };
 for (const k of ['up', 'down']) {
   const b = $(k);
@@ -975,6 +1022,7 @@ function endingFrame(dt, f) {
   } else {
     storm.stop();
     quest.done = true;
+    try { localStorage.setItem(DREAMER, '1'); } catch { /* private mode */ }
     saveQuest(quest);
     ending = null;
     wakeInBed();
@@ -1045,7 +1093,7 @@ function questFrame(dt, f, playing) {
   if (camsOff > 0 && (camsOff -= dt) <= 0) restartCameras();
   const inGame = phase === 'play';
   $('radio').hidden = !(inGame && hasRadio(quest));
-  $('fly').hidden = !(inGame && quest.done);
+  $('fly').hidden = !(inGame && canFly());
   $('alt').hidden = !(flying && touchUI);
   const o = inGame ? objective(quest, world.hq?.unlocked) : null;
   const line = o ? o.text : '';
