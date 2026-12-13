@@ -97,12 +97,6 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
   const rockMat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true });
   const MOSSY = new THREE.Color('#4c6136'), STONE = new THREE.Color('#66705a'), REDSTONE = new THREE.Color('#7a5138');
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
-  const pine = mergeGeometries([
-    tint(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 6).translate(0, 1.1, 0), '#3a2c20'),
-    tint(new THREE.ConeGeometry(1.7, 3, 7).translate(0, 3, 0), '#1d3a24'),
-    tint(new THREE.ConeGeometry(1.3, 2.6, 7).translate(0, 4.4, 0), '#234428'),
-    tint(new THREE.ConeGeometry(0.85, 2.2, 7).translate(0, 5.8, 0), '#2b4e2d'),
-  ]);
   const key8 = (x, z) => `${Math.floor(x / 8)}:${Math.floor(z / 8)}`;
   const clear = (x, z, m) => clearings.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + m) || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 16;
 
@@ -151,7 +145,7 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
 
     // growth
     const rng = makeRng(seed, `north:${i}:${j}`);
-    const cards = new Cards(), rocks = [], pines = [], trunks = [], colliders = [];
+    const cards = new Cards(), rocks = [], trunks = [], colliders = [];
     const own = (c) => { colliders.push(c); const k = key8(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); };
     const steep = (x, z) => Math.hypot(heightAt(x + 1.5, z) - heightAt(x - 1.5, z), heightAt(x, z + 1.5) - heightAt(x, z - 1.5)) / 3;
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => { const c2 = rng.pick(GREENS); cards.add(x, y, z, nx, ny, nz, size, size, rng.range(-0.5, 0.5), c2[0] * shade, c2[1] * shade, c2[2] * shade, tile, sway); };
@@ -159,13 +153,26 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
       const x = rng.range(x0, x0 + CH), z = rng.range(z0, z1), y = heightAt(x, z), d = north(z);
       const kind = rng(), size = rng.range(0.6, 1.8);
       if (y < WATER + 0.3 || steep(x, z) > 0.85 || clear(x, z, 1) || Math.abs(x - trailX(z)) < 3) continue;
-      if (kind < 0.3 && (canyonCut(x, z) < 0.5 || d < 660 || d > 1140)) {
-        if (d < 700 || rng() < 0.45) { // broad jungle trees, all the way up
-          const tall = rng.range(7, 13) * (y > 130 ? 0.7 : 1);
-          trunks.push(tint(new THREE.CylinderGeometry(tall * 0.02, tall * 0.045, tall * 0.85, 6).translate(x, y + tall * 0.4, z), '#3a3228'));
-          for (let l = 0; l < 45; l++) { const a = rng() * 6.283, v = rng.range(-1, 1), q = Math.sqrt(1 - v * v) * tall * 0.32; leaf(x + Math.cos(a) * q, y + tall * 0.83 + v * tall * 0.18, z + Math.sin(a) * q, Math.cos(a), v + 0.3, Math.sin(a), rng.range(1.8, 3.1), TILE.canopy, 0.85 + v * 0.4, 0.45); }
-          own({ x, z, r: tall * 0.045, y, h: tall });
-        } else { const s = rng.range(0.7, 1.5); pines.push([x, y - 0.2, z, s]); own({ x, z, r: 0.2 * s, y, h: 6 * s }); }
+      if (kind < 0.22 && (canyonCut(x, z) < 0.5 || d < 660 || d > 1140)) {
+        const tall = rng.range(8, 15) * (y > 130 ? 0.75 : 1), lean = rng.range(-0.12, 0.12), lean2 = rng.range(-0.12, 0.12);
+        const trunk = new THREE.CylinderGeometry(tall * 0.022, tall * 0.055, tall, 7, 3).translate(0, tall / 2, 0), tp = trunk.attributes.position;
+        for (let v = 0; v < tp.count; v++) { const kk = tp.getY(v) / tall; tp.setXYZ(v, tp.getX(v) + x + lean * tall * kk * kk, tp.getY(v) + y - 0.2, tp.getZ(v) + z + lean2 * tall * kk * kk); }
+        trunks.push(tint(trunk, '#3a3228'));
+        own({ x, z, r: tall * 0.055, y, h: tall });
+        const tx = x + lean * tall, tz = z + lean2 * tall, R = tall * rng.range(0.28, 0.4);
+        for (let bough = 0; bough < 6; bough++) { // several uneven boughs, not one ball
+          const ba = rng() * 6.283, bd = bough ? R * rng.range(0.5, 1.15) : 0;
+          const bx = tx + Math.cos(ba) * bd, bz = tz + Math.sin(ba) * bd, by = y + tall * rng.range(0.68, 1.02), br = R * rng.range(0.45, 0.75);
+          for (let l = 0; l < 13; l++) {
+            const a = rng() * 6.283, v = rng.range(-1, 1), q = Math.sqrt(1 - v * v) * br * rng.range(0.5, 1.25);
+            leaf(bx + Math.cos(a) * q, by + v * br * 0.6, bz + Math.sin(a) * q, Math.cos(a), v + 0.3, Math.sin(a), rng.range(1, 1.8), TILE.canopy, 0.85 + v * 0.45, 0.5);
+          }
+          const limb = new THREE.CylinderGeometry(0.03, tall * 0.02, 1, 5).translate(0, 0.5, 0);
+          const from = new THREE.Vector3(x + lean * tall * 0.36, y + tall * 0.6, z + lean2 * tall * 0.36), to = new THREE.Vector3(bx, by, bz).sub(from);
+          limb.scale(1, to.length(), 1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.normalize()));
+          trunks.push(tint(limb.translate(from.x, from.y, from.z), '#3a3228'));
+        }
+        for (let h = 0.3; h < tall * 0.6; h += 0.35) { const a = rng() * 6.283, kk = h / tall; leaf(x + lean * tall * kk * kk + Math.cos(a) * 0.3, y + h, z + lean2 * tall * kk * kk + Math.sin(a) * 0.3, Math.cos(a), 0.2, Math.sin(a), 0.6, TILE.ivy, 0.9, 0.1); }
       } else if (kind < 0.45) {
         const s = rng.range(0.3, 1.4) * (d > 1150 ? 1.6 : 1);
         rocks.push([x, y, z, s, d > 690 && d < 1150]);
@@ -196,12 +203,6 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
       m.computeBoundingSphere();
       meshes.push(m);
     }
-    if (pines.length) {
-      const m = new THREE.InstancedMesh(pine, wood, pines.length);
-      pines.forEach(([x, y, z, s], k) => { o.position.set(x, y, z); o.rotation.set(0, rng() * 6.3, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(k, o.matrix); });
-      m.computeBoundingSphere();
-      meshes.push(m);
-    }
     root.add(...meshes);
     return { meshes, colliders };
   }
@@ -209,31 +210,11 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
   function drop(t) {
     for (const m of t.meshes) {
       root.remove(m);
-      if (m.geometry !== rockShape && m.geometry !== pine) m.geometry.dispose();
+      if (m.geometry !== rockShape) m.geometry.dispose();
       m.dispose?.();
     }
     for (const c of t.colliders) { const a = cells.get(key8(c.x, c.z)); const i = a ? a.indexOf(c) : -1; if (i >= 0) a.splice(i, 1); }
   }
-
-  // the mountain seen from far away: a coarse, flat-shaded copy that sits a little under the real ground
-  const far = (() => {
-    const g = new THREE.PlaneGeometry(1000, 1000, 50, 50).rotateX(-Math.PI / 2).translate(SUMMIT.x, 0, SUMMIT.z);
-    const p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), z = p.getZ(k), r = Math.hypot(x - SUMMIT.x, z - SUMMIT.z);
-      p.setY(k, r > 470 ? -20 : heightAt(x, z) - 9 - smooth(300, 470, r) * 50);
-    }
-    const m = new THREE.ShaderMaterial({
-      uniforms: { sky: U.sky, fade: { value: 0 } }, transparent: true, depthWrite: true,
-      vertexShader: 'varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 sky; uniform float fade; varying float vY; void main(){ vec3 c = sky * mix(0.95, 0.35, smoothstep(5.0, 120.0, vY)); c = mix(c, sky * 2.6 + 0.015, smoothstep(150.0, 185.0, vY)); gl_FragColor = vec4(c, fade * smoothstep(-10.0, 30.0, vY)); }',
-    });
-    const mesh = new THREE.Mesh(g, m);
-    mesh.renderOrder = -0.5;
-    mesh.frustumCulled = false;
-    root.add(mesh);
-    return mesh;
-  })();
 
   return {
     /** Build what is near (a couple of tiles a call) and drop what is far. view = how far you can see. */
@@ -260,14 +241,11 @@ export function makeNorth({ root, seed, leaves, cells, clearings, ground }) {
     },
     /** for the mirror pass: leave out whatever is under the water */
     clip(on) { material.uniforms.uClip.value = on ? 1 : 0; },
-    /** fade the distant mountain in (0..1) */
-    horizon(k) { far.material.uniforms.fade.value = k; far.visible = k > 0.01; },
     get tiles() { return live.size; },
     dispose() {
       for (const t of live.values()) drop(t);
       live.clear();
-      root.remove(far); far.geometry.dispose(); far.material.dispose();
-      material.dispose(); waterMat.dispose(); wood.dispose(); rockMat.dispose(); rockShape.dispose(); pine.dispose();
+      material.dispose(); waterMat.dispose(); wood.dispose(); rockMat.dispose(); rockShape.dispose();
     },
   };
 }

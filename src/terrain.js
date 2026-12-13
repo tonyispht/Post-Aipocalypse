@@ -103,7 +103,7 @@ function rawHeight(x, z) {
 
 /** Where your feet rest: the ground, or floating in deep water. */
 export function floorAt(x, z) {
-  const h = heightAt(x, z);
+  const h = surfaceAt(x, z); // the drawn triangles, not the smooth curve, so you never stand inside what you see
   return h < WATER - SWIM_DEPTH && riverDist(x, z) < 45 ? WATER - SWIM_DEPTH : h;
 }
 export const inWater = (x, z, y) => z < NZ && y < WATER - 0.1;
@@ -127,6 +127,7 @@ export function atEdge(x, z, m = 3) {
 export const slopeAt = (x, z) => Math.hypot(heightAt(x + 1.2, z) - heightAt(x - 1.2, z), heightAt(x, z + 1.2) - heightAt(x, z - 1.2)) / 2.4;
 
 export const CLIMB = 3.6;
+const HEAD = 1.85; // the top of your head above your feet
 const WALL = 0.75; // a rise of this much half a metre ahead is a rock face, not a slope
 
 /**
@@ -140,6 +141,7 @@ export function terrainStep(s, f, vx, vz, dt) {
     const nx = f.x + vx * dt, nz = f.z + vz * dt;
     if (floorAt(f.x + ux * 0.5, f.z + uz * 0.5) - f.y > WALL) {
       s.climbing = true;
+      s.ux = ux; s.uz = uz;
       s.vy = 0;
       f.y += CLIMB * dt;
       if (floorAt(f.x + ux * Math.max(step, 0.08), f.z + uz * Math.max(step, 0.08)) <= f.y + 0.35) { f.x = nx; f.z = nz; }
@@ -150,7 +152,11 @@ export function terrainStep(s, f, vx, vz, dt) {
   }
   const h = floorAt(f.x, f.z);
   if (s.climbing) {
-    if (h > f.y && h - f.y < 0.6) f.y = h;
+    // hang back from the face so the camera never pokes into the rock above you
+    const ux = s.ux || 0, uz = s.uz || 0, wall = (r) => floorAt(f.x + ux * r, f.z + uz * r) > f.y + HEAD;
+    for (let i = 0; i < 16 && (wall(0.15) || wall(0.3) || wall(0.45)); i++) { f.x -= ux * 0.05; f.z -= uz * 0.05; }
+    const h2 = floorAt(f.x, f.z);
+    if (h2 > f.y && h2 - f.y < 0.6) f.y = h2;
     s.onFloor = false;
     return;
   }

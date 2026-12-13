@@ -135,7 +135,7 @@ const desk = { monitors: () => toggleMonitors(), cameras: () => shutCameras(), o
 const storm = makeStorm(scene, dot);
 const bedroom = makeBedroom(skyEnv);
 const hqui = makeHQUI({ hq: () => world && world.hq, act: () => actNow?.(), desk, bed: () => (room ? dreamAgain() : sleep()), camp: () => campAct(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
-const camp = makeCamp({ scene, dot, light: fireLight, environment: null, ground: (x, z) => heightAt(x, z) });
+const camp = makeCamp({ scene, dot, light: fireLight, environment: null, ground: (x, z) => surfaceAt(x, z) });
 let ripples = 0;
 function addRipple(x, z, t, s = 1) { const R = world.ground.uniforms.ripples.value; R[ripples++ % R.length].set(x, z, t, s); }
 const robot = makeRobot(scene, renderer, dot, {
@@ -1062,7 +1062,6 @@ function questFrame(dt, f, playing) {
     northWait = 0.05;
     if (f.z < NZ + scene.fog.far + 60) world.north.update(f.x, f.z, scene.fog.far);
   }
-  world.north.horizon(THREE.MathUtils.smoothstep(northOf(f.z), 380, 720) * (1 - THREE.MathUtils.smoothstep(northOf(f.z), 1370, 1500)));
   // the brain speaks when you come close
   if (playing && !spoke && !quest.done && Math.hypot(f.x - SUMMIT.x, f.z - SUMMIT.z) < 14 && Math.abs(f.y - SUMMIT.y) < 3) {
     spoke = true;
@@ -1207,7 +1206,7 @@ function frame(now) {
   if (playing && !ending && !what) {
     const part = world.watch.reachPart(f, quest.parts);
     if (part) { what = 'act'; label = `Take the ${PARTS[part.part].toLowerCase()}  [E]`; actNow = () => takePart(part); }
-    else if (quest.traced && !quest.done && Math.hypot(f.x - SWITCH.x, f.z - SWITCH.z) < 2.3 && Math.abs(f.y - SUMMIT.y) < 1.5) { what = 'act'; label = 'Throw the power switch  [E]'; actNow = endDream; }
+    else if (!quest.done && Math.hypot(f.x - SWITCH.x, f.z - SWITCH.z) < 2.6 && Math.abs(f.y - SUMMIT.y) < 2) { what = 'act'; label = 'Throw the power switch  [E]'; actNow = endDream; }
   }
   hqui.prompt(what, label);
   world.courtyard.update(clock, renderer, camera.position);
