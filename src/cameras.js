@@ -99,9 +99,16 @@ export class Cameras {
   }
 
   /** px, py, pz: the player's feet. */
-  update(dt, clock, px, py, pz, active) {
+  update(dt, clock, px, py, pz, active, off = false) {
     for (const c of this.list) {
       const { m } = c;
+      if (off) { // shut down: the head sags and the light goes out
+        c.seen = 0;
+        c.pitch += (1.0 - c.pitch) * (1 - Math.exp(-3 * dt));
+        c.tilt.rotation.z = -c.pitch;
+        c.led.color.set('#140302'); c.halo.opacity = 0;
+        continue;
+      }
       const dx = px - m.x, dz = pz - m.z, dist = Math.hypot(dx, dz);
       const toward = Math.atan2(dz, dx);
       // in view: close enough, inside the arc this camera sweeps, and out in the open

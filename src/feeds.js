@@ -42,7 +42,7 @@ vec3 picture(sampler2D map, sampler2D label, vec2 uv, float time, float gain, fl
   return max(c, vec3(0.0));
 }`.replaceAll('W_RES', W.toFixed(1)).replaceAll('H_RES', H.toFixed(1));
 
-const finish = 'vec3 lin = pow(col, vec3(2.2)) * 1.6; gl_FragColor = vec4(lin, 1.0);'; // the screen glows a little in the HDR frame
+const finish = 'vec3 lin = pow(col, vec3(2.2)) * 1.6 * monOn; gl_FragColor = vec4(lin, 1.0);'; // the screen glows a little in the HDR frame
 
 function labelTexture(name) {
   const c = document.createElement('canvas');
@@ -72,6 +72,8 @@ export class Feeds {
     this.cam = new THREE.PerspectiveCamera(66, W / H, 0.5, 220);
     this.cam.layers.enable(1);
     this.time = { value: 0 };
+    this.power = { value: 1 };   // the monitors' switch
+    this.dead = false;           // the cameras have been shut down: nothing but static
     this.gain = { value: 3 };
     this.live = [0, 0, 0, 1];
     this.alert = FEED_NAMES.map(() => ({ value: 0 }));
@@ -80,18 +82,18 @@ export class Feeds {
     this.materials = [];
     this.single = FEED_NAMES.map((_, i) => this.track(new THREE.ShaderMaterial({
       vertexShader: VERT, fog: false,
-      uniforms: { map: { value: this.targets[i].texture }, label: { value: this.labels[i] }, time: this.time, gain: this.gain, live: { value: this.live[i] }, weak: { value: i === 3 ? 0.3 : 0.03 }, alert: this.alert[i], seed: { value: i + 1 } },
-      fragmentShader: `uniform sampler2D map, label; uniform float time, gain, live, weak, alert, seed; varying vec2 vUv;
+      uniforms: { monOn: this.power, map: { value: this.targets[i].texture }, label: { value: this.labels[i] }, time: this.time, gain: this.gain, live: { value: this.live[i] }, weak: { value: i === 3 ? 0.3 : 0.03 }, alert: this.alert[i], seed: { value: i + 1 } },
+      fragmentShader: `uniform sampler2D map, label; uniform float monOn, time, gain, live, weak, alert, seed; varying vec2 vUv;
         ${PICTURE}
         void main(){ vec3 col = picture(map, label, vUv, time, gain, live, weak, alert, seed); ${finish} }`,
     })));
     // all four at once, for the big centre screen
-    const u = { time: this.time, gain: this.gain, live: { value: 1 } };
+    const u = { monOn: this.power, time: this.time, gain: this.gain, live: { value: 1 } };
     this.targets.forEach((t, i) => { u[`map${i}`] = { value: t.texture }; u[`label${i}`] = { value: this.labels[i] }; u[`alert${i}`] = this.alert[i]; u[`on${i}`] = { value: 0 }; });
     this.multiUniforms = u;
     this.multi = this.track(new THREE.ShaderMaterial({
       vertexShader: VERT, fog: false, uniforms: u,
-      fragmentShader: `uniform sampler2D map0, map1, map2, map3, label0, label1, label2, label3; uniform float time, gain, alert0, alert1, alert2, alert3, on0, on1, on2, on3; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D map0, map1, map2, map3, label0, label1, label2, label3; uniform float monOn, time, gain, alert0, alert1, alert2, alert3, on0, on1, on2, on3; varying vec2 vUv;
         ${PICTURE}
         void main(){
           vec2 cell = floor(vUv * 2.0), uv = fract(vUv * 2.0);
@@ -147,7 +149,7 @@ export class Feeds {
       this.alert[i].value = c.seen > 0 ? 1 : 0;
     });
     for (let i = 0; i < 3; i++) {
-      const on = i < ctx.cameras.length ? 1 : 0;
+      const on = i < ctx.cameras.length && !this.dead ? 1 : 0;
       this.live[i] = on;
       this.single[i].uniforms.live.value = on;
       this.multiUniforms[`on${i}`].value = on;

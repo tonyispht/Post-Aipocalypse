@@ -97,6 +97,7 @@ export class HQ {
     this.light.position.set(this.cx, hq.y + hq.H - 1.0, this.zc);
     this.group.add(this.light);
     this.note(root, lamps);
+    this.console();
     if (this.unlocked) this.finishOpen();
   }
 
@@ -270,6 +271,20 @@ export class HQ {
     this.noteX = lamp.x; this.noteZ = lamp.z;
   }
 
+  /** The master console under the big screen: monitor and camera switches. */
+  console() {
+    const { hq, mats } = this, z = hq.inner[2] + 1.5, ins = this.inside;
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.2, 1.8) });
+    const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.2, 0.1) });
+    this.disposables.push(glow, red);
+    this.box(ins, mats.steel, 0.9, 0.95, 0.5, this.cx, hq.y + 0.475, z);
+    this.box(ins, glow, 0.7, 0.03, 0.3, this.cx, hq.y + 0.965, z + 0.02);
+    for (const k of [-0.22, 0.22]) this.box(ins, red, 0.1, 0.06, 0.1, this.cx + k, hq.y + 0.99, z + 0.02);
+    const [wx, wz] = this.world(this.cx, z);
+    this.solids.add(wx, wz, this.group.rotation.y, 0.45, 0.25, hq.y, hq.y + 1);
+    this.consoleX = wx; this.consoleZ = wz;
+  }
+
   noteLines() { return NOTE_LINES(this.code); }
 
   /** What is within reach of the player (feet at f, looking along yaw): 'pad', 'note' or null. */
@@ -280,6 +295,7 @@ export class HQ {
       return d < r && (d < 0.7 || (dx * fx + dz * fz) / d > 0.35);
     };
     if (!this.unlocked && Math.abs(f.y - this.hq.y) < 1.7 && aim(this.padX, this.padZ, 2.1)) return 'pad';
+    if (this.unlocked && Math.abs(f.y - this.hq.y) < 1.2 && aim(this.consoleX, this.consoleZ, 1.9)) return 'console';
     if (aim(this.noteX, this.noteZ, 2.0) && f.y < 1) return 'note';
     return null;
   }

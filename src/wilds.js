@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { EDGE } from './lots.js';
-import { ROAD_HALF, roadX, roadYaw, depth, swampAt, beyond, roadDist } from './forestmap.js';
+import { NORTH, cleared, ROAD_HALF, roadX, roadYaw, depth, swampAt, beyond, roadDist } from './forestmap.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
 import { tint } from './greens.js';
@@ -38,7 +38,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     // a lone house in this square, if the dice say so (homes.js; its own dice, so the rest of the jungle is unchanged); nothing grows inside it
     const home = homeAt(seed, i, j);
     const near = (x, z, m) => home && Math.abs(x - home.x) < home.w / 2 + m && Math.abs(z - home.z) < home.d / 2 + m;
-    const wild = (x, z) => beyond(x, z) > 1.5 && !near(x, z, 2.4); // nothing grows inside the city from here (greens.js does the city)
+    const wild = (x, z) => beyond(x, z) > 1.5 && z > NORTH && !cleared(x, z) && !near(x, z, 2.4); // nothing grows inside the city from here (greens.js does the city)
     const cards = new Cards(), solid = [], rubble = [], colliders = [], cars = [], standing = [], crowns = [];
     const own = (c) => { colliders.push(c); addCollider(c); };
     const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
@@ -219,7 +219,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
     root.add(...meshes);
     const blades = [];
     for (let cz = z0 / 10; cz < z1 / 10; cz++) for (let cx = x0 / 10; cx < x1 / 10; cx++) {
-      if (cx >= -CITY_GRASS && cx < CITY_GRASS && cz >= -CITY_GRASS && cz < CITY_GRASS) continue; // the city's grass is already there
+      if ((cz + 1) * 10 <= NORTH || (cx >= -CITY_GRASS && cx < CITY_GRASS && cz >= -CITY_GRASS && cz < CITY_GRASS)) continue; // the city's grass is already there
       const g = grass.add(cx, cz);
       if (g) blades.push(g);
     }
@@ -247,7 +247,7 @@ export function makeWilds({ root, seed, leaves, wrecks, grass, signs, cells, tow
       for (let i = ic - RING; i <= ic + RING; i++) for (let j = jc - RING; j <= jc + RING; j++) {
         if (live.has(`${i}:${j}`)) continue;
         const far = Math.max(Math.abs(i * CH + CH / 2), Math.abs(j * CH + CH / 2)) - CH / 2;
-        if (far < EDGE - 40) continue;
+        if (far < EDGE - 40 || (j + 1) * CH <= NORTH) continue; // the northern land grows its own (north.js)
         const d = Math.hypot(i - ic, j - jc);
         if (d < bd) { bd = d; best = [i, j]; }
       }

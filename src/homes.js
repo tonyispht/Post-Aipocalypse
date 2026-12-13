@@ -4,7 +4,7 @@
 // shell, grow ivy over and open up exactly like a city tower. Add new kinds of outlying building here.
 import { defaultConfig, randomizeConfig, sanitizeConfig } from '../vendor/building-generator/src/core/index.js';
 import { makeRng, hashString } from '../vendor/building-generator/src/core/rng.js';
-import { ROAD_HALF, beyond, roadDist, swampAt } from './forestmap.js';
+import { NORTH, cleared, ROAD_HALF, beyond, roadDist, swampAt } from './forestmap.js';
 
 export const HOME_SQUARE = 50;   // the jungle square size in wilds.js
 export const HOME_CHANCE = 0.1;  // of the squares; about three times that within 70 m of the old road
@@ -22,6 +22,7 @@ export function homeAt(seed, i, j) {
   const shape = rng() < 0.3 ? 'L' : 'rect';
   const w = rng.range(10, 15), d = rng.range(8.5, 12);
   const reach = Math.hypot(w, d) / 2 + 1;
+  if (z - reach < NORTH || cleared(x, z, reach)) return null;    // not on the hills, nor under a watchtower
   if (beyond(x, z) < 26 + reach) return null;                    // well clear of the city's lamps and edge
   if (roadDist(x, z) < ROAD_HALF + 5 + reach) return null;       // and off the road, with a verge between
   for (const [a, b] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) if (swampAt(x + a * w / 2, z + b * d / 2) > 0.12) return null; // dry ground only

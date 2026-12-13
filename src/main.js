@@ -14,7 +14,14 @@ import { makeProps } from './props.js';
 import { makeSignKit } from './forest.js';
 import { makeWilds } from './wilds.js';
 import { makeSwampMap } from './swamp.js';
-import { roadX, setForestSeed, swampAt } from './forestmap.js';
+import { roadX, setForestSeed, swampAt, CLEARINGS } from './forestmap.js';
+import { NZ, SUMMIT, PADS, setTerrainSeed, heightAt, floorAt, terrainStep, inWater, regionName } from './terrain.js';
+import { makeNorth } from './north.js';
+import { towerSites, towerStep, towerColliders, makeWatchtowers, PARTS, TOWER_H } from './watch.js';
+import { makeSummit, summitColliders, SWITCH } from './summit.js';
+import { makeStorm, makeBedroom, BED } from './dream.js';
+import { fresh, loadQuest, saveQuest, clearQuest, partCount, hasRadio, objective } from './quest.js';
+import { hits } from './climb.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -123,8 +130,12 @@ const gatorKit = makeGatorKit(skyEnv); // the alligator model; its geometry is b
 const prison = makePrison(skyEnv); // where the sphere bot takes you; its fourth camera feed shows in the command centre
 const feeds = new Feeds(prison); // live camera pictures for the command centre's monitors
 let modal = false; // the pin pad or a note is up
-const hqui = makeHQUI({ hq: () => world && world.hq, bed: () => sleep(), camp: () => campAct(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
-const camp = makeCamp({ scene, dot, light: fireLight, environment: null });
+let actNow = null; // what the on-screen action button does when its kind is 'act'
+const desk = { monitors: () => toggleMonitors(), cameras: () => shutCameras(), opened: () => deskText() };
+const storm = makeStorm(scene, dot);
+const bedroom = makeBedroom(skyEnv);
+const hqui = makeHQUI({ hq: () => world && world.hq, act: () => actNow?.(), desk, bed: () => (room ? dreamAgain() : sleep()), camp: () => campAct(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
+const camp = makeCamp({ scene, dot, light: fireLight, environment: null, ground: (x, z) => heightAt(x, z) });
 let ripples = 0;
 function addRipple(x, z, t, s = 1) { const R = world.ground.uniforms.ripples.value; R[ripples++ % R.length].set(x, z, t, s); }
 const robot = makeRobot(scene, renderer, dot, {
@@ -174,7 +185,7 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air', 'courtyard', 'gators']) world[k].dispose();
+    for (const k of ['north', 'watch', 'summit', 'towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air', 'courtyard', 'gators']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -182,6 +193,12 @@ function build(seed) {
   const root = new THREE.Group();
   scene.add(root);
   setForestSeed(seed);
+  setTerrainSeed(seed);
+  PADS.length = 0;
+  const towerList = towerSites(seed);
+  PADS.push(...towerList);
+  CLEARINGS.length = 0;
+  for (const t of towerList) CLEARINGS.push({ x: t.x, z: t.z, r: 9 });
   const lots = makeLots(seed);
   const mask = makeMask(seed, lots);
   const lamps = makeLamps(root, seed, dot);
@@ -203,7 +220,7 @@ function build(seed) {
   const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
-  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders, ...courtyard.colliders]) {
+  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders, ...courtyard.colliders, ...towerColliders(towerList), ...summitColliders()]) {
     const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
@@ -215,7 +232,14 @@ function build(seed) {
     hooks: { sound: (kind, d) => phase === 'play' && audio.gator(kind, d), ripple: (x, z, s = 1, delay = 0) => addRipple(x, z, clock + delay, s), bite: () => maul() },
   });
   gators.loadPets(readPets(seed));
-  world = { seed, root, lots, mask, lamps, props, signs, wilds, gators, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, ready: false };
+  const north = makeNorth({ root, seed, leaves, cells, clearings: CLEARINGS });
+  const watch = makeWatchtowers(root, towerList, dot);
+  const summit = makeSummit(root, dot);
+  quest = loadQuest(seed);
+  ladder = { at: null, deck: null, latch: false };
+  land = { vy: 0, climbing: false, onFloor: true };
+  flying = false; camsOff = 0; feeds.dead = false; feeds.power.value = 1;
+  world = { seed, root, lots, mask, lamps, props, signs, wilds, gators, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, courtyard, north, watch, summit, towerList, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -233,7 +257,7 @@ function build(seed) {
 function bump(p) {
   const i = Math.floor(p.x / 8), j = Math.floor(p.z / 8);
   for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of world.cells.get(`${a}:${b}`) || []) {
-    if (p.y > (c.h ?? 4)) continue;
+    if (p.y > (c.y || 0) + (c.h ?? 4) || p.y < (c.y || 0) - 2) continue;
     const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.r + 0.28;
     if (d < min && d > 1e-4) { p.x += (dx / d) * (min - d); p.z += (dz / d) * (min - d); }
   }
@@ -314,7 +338,8 @@ const loadSpot = () => { try { const s = JSON.parse(store.get(SPOT_KEY)); return
 const clearSpot = () => { try { localStorage.removeItem(SPOT_KEY); } catch { /* storage is blocked */ } };
 let spotLeft = false; // has he moved off the start this session?
 function saveSpot() {
-  if (!world || phase !== 'play' || jail || napping || mauled || climber.on || !player.onFloor) return;
+  if (!world || phase !== 'play' || jail || napping || mauled || climber.on || room || ending || flying || ladder.at || ladder.deck) return;
+  if (!(player.feet.z < NZ ? land.onFloor : player.onFloor)) return;
   const f = player.feet;
   if (onCrown(f, world.wilds.giants())) return; // a tree crown isn't built yet when the game loads
   if (!spotLeft && Math.hypot(f.x - PITCH / 2, f.z - 14) < 4) return; // still standing at the start: nothing to save yet
@@ -347,12 +372,15 @@ function ignite() {
   phase = 'play';
   document.body.dataset.phase = 'play';
   const spot = loadSpot();
-  if (spot) { player.feet.set(spot.x, spot.y, spot.z); yaw = spot.yaw; spotLeft = true; }
+  if (spot) { player.feet.set(spot.x, Math.max(spot.y, spot.z < NZ ? floorAt(spot.x, spot.z) : 0), spot.z); yaw = spot.yaw; spotLeft = true; }
   else player.feet.set(PITCH / 2, 0, 14), yaw = 0;
   player.vy = 0; pitch = 0.12; slow = 1;
   powerAt = clock + 1.2;
   if (spot) setTimeout(() => say('Back where you left off.', 'The lights are coming on again.'), 2600);
-  else setTimeout(() => say('The grid is back on.', 'Something, somewhere, wants the lights.'), 5200);
+  else {
+    setTimeout(() => say('The grid is back on.', 'Something, somewhere, wants the lights.'), 5200);
+    setTimeout(() => { if (phase === 'play' && !partCount(quest)) say('Who turned them on?', 'A radio could call for help. Its parts were left up in the watchtowers: look for the red lights.', 8000); }, 12500);
+  }
   $('help').classList.add('show');
   setTimeout(() => $('help').classList.remove('show'), 11000);
 }
@@ -379,6 +407,7 @@ function newCity(seed) {
   seed = Math.max(1, Math.floor(Math.abs(seed)) % 1000000) || 1;
   store.set('afterlight-seed', seed);
   clearSpot(); spotLeft = false;
+  resetStory();
   camp.snuff(); clearBed(); clearHurt(); clearPets(); // the old camp, bedroll, bitten leg and pet gators stay behind
   progress = 0;
   build(seed);
@@ -387,7 +416,7 @@ function newCity(seed) {
   frame.surged = false;
 }
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
-$('replay').onclick = () => { menu.hidden = true; clearSpot(); spotLeft = false; clearBed(); clearHurt(); clearPets(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
+$('replay').onclick = () => { menu.hidden = true; resetStory(); quest = fresh(world.seed); camsOff = 0; clearSpot(); spotLeft = false; clearBed(); clearHurt(); clearPets(); player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
 $('mood').onclick = () => { mood = (mood + 1) % MOODS.length; applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? 'Sound: On' : 'Sound: Off'; };
 
@@ -457,9 +486,9 @@ function updateCompass(f) {
     el.style.display = Math.abs(off) > 80 ? 'none' : '';
     el.style.left = `calc(50% + ${off * PX}px)`;
   }
-  const h = world.hq;
-  if (h && !h.unlocked) {
-    const dx = h.padX - f.x, dz = h.padZ - f.z;
+  const to = goalPoint(f);
+  if (to) {
+    const dx = to[0] - f.x, dz = to[1] - f.z;
     const off = wrap180((Math.atan2(dx, -dz) * 180) / Math.PI - heading);
     control.style.display = '';
     control.textContent = `▣ ${Math.round(Math.hypot(dx, dz))} m`;
@@ -478,6 +507,9 @@ addEventListener('keydown', (e) => {
   if (hqui.key(e)) return;
   if (e.code === 'KeyF' && !e.repeat && !modal) { campAct(); return; }
   if (e.code === 'KeyE' && !e.repeat && !modal) { feedAct(); return; }
+  if (e.code === 'KeyR' && !e.repeat && !modal) { useRadio(); return; }
+  if (e.code === 'KeyG' && !e.repeat && !modal) { toggleFly(); return; }
+  if (e.code === 'Space' && flying) e.preventDefault();
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -547,7 +579,7 @@ function everySoOften() {
   world.swamp.update(f.x, f.z);
   world.ground.mesh.position.set(Math.round(f.x / 64) * 64, 0, Math.round(f.z / 64) * 64); // the ground (shaded by world position) travels with you, so the road never runs off its edge
   world.wilds.update(f.x, f.z);
-  indoors = world.towers.inside(f.x, f.z);
+  indoors = flying ? null : world.towers.inside(f.x, f.z);
   if (indoors) { const l = indoors.lot; U.inside.value.set(l.x - l.w / 2 - 0.7, l.z - l.d / 2 - 0.7, l.x + l.w / 2 + 0.7, l.z + l.d / 2 + 0.7); } else U.inside.value.set(0, 0, 0, 0);
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
   lampNear = near[0][0];
@@ -564,7 +596,8 @@ function everySoOften() {
     const floor = Math.max(1, Math.min(c.floors.count, Math.floor((f.y - c.floors.foundation + 0.4) / c.floors.height) + 1));
     if (!indoors.lot.home) found.add(indoors.lot.key);
     $('title').textContent = `Floor ${floor} of ${c.floors.count}`;
-  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE + 4 ? (f.z > EDGE && Math.abs(f.x - roadX(f.z)) < 8 ? 'The Old Road' : 'The Jungle') : 'The Overgrown District';
+  } else if (f.z < NZ) $('title').textContent = regionName(f.x, f.z);
+  else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE + 4 ? (f.z > EDGE && Math.abs(f.x - roadX(f.z)) < 8 ? 'The Old Road' : 'The Jungle') : 'The Overgrown District';
   $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.filter((e) => !e.lot.home).length} towers entered` : ''}`;
 }
 
@@ -597,8 +630,12 @@ let napping = false;
 const ahead = (d) => ({ x: player.feet.x - Math.sin(yaw) * d, z: player.feet.z - Math.cos(yaw) * d });
 const near = (p, r) => p && Math.hypot(player.feet.x - p.x, player.feet.z - p.z) < r;
 function campBlocked() {
-  if (!world || jail || napping || mauled || phase !== 'play' || climber.on || indoors || world.hq?.active) return 'Not here. Find open ground.';
+  if (!world || jail || napping || mauled || phase !== 'play' || climber.on || indoors || world.hq?.active || flying || ladder.at || ladder.deck || room || ending) return 'Not here. Find open ground.';
   const a = ahead(1.7);
+  if (player.feet.z < NZ) {
+    if (inWater(a.x, a.z, floorAt(a.x, a.z))) return 'Too wet to light a fire here.';
+    if (!land.onFloor || Math.abs(heightAt(a.x, a.z) - player.feet.y) > 1.1) return 'Too steep here. Find flatter ground.';
+  }
   if (swampAt(a.x, a.z) > 0.25 || swampAt(player.feet.x, player.feet.z) > 0.25) return 'Too wet to light a fire here.';
   return '';
 }
@@ -648,7 +685,7 @@ function campSleep() {
 }
 onTap($('camp'), () => { audio.start(); campAct(); });
 // buttons that only exist while there is something to clear away: put the fire out, pick the bedroll up
-const campFree = () => phase === 'play' && !jail && !napping && !mauled;
+const campFree = () => phase === 'play' && !jail && !napping && !mauled && !room && !ending && !flying;
 onTap($('fireout'), () => { if (!campFree() || !camp.hasFire) return; camp.douse(); say('You put the fire out.'); });
 onTap($('pickup'), () => { if (!campFree() || !camp.hasRoll) return; camp.pickUp(); say('You roll up the bedroll.'); });
 function campButtons() {
@@ -732,7 +769,8 @@ function wakeFromMaul() {
   player.vy = 0; pitch = 0.12;
   if (bed) { // the last place you slept: the fire is down to embers, the bedroll still there
     camp.snuff(); camp.light(bed.fx, bed.fz); camp.lay(bed.x, bed.z, bed.yaw); camp.settle();
-    player.feet.set(bed.x, 0, bed.z);
+    player.feet.set(bed.x, heightAt(bed.x, bed.z), bed.z);
+    land.vy = 0; land.climbing = false;
     yaw = Math.atan2(bed.x - bed.fx, bed.z - bed.fz);
   } else { // never slept out here: back at the start of the city
     player.feet.set(PITCH / 2, 0, 14);
@@ -809,6 +847,231 @@ function jailFrame(dt, vx, vz) {
   renderer.render(prison.scene, camera);
   post.render(clock, camera);
 }
+// ---- the story: find out who turned the lights on ----
+let quest = fresh(0), ladder = { at: null, deck: null, latch: false }, land = { vy: 0, climbing: false, onFloor: true };
+let flying = false, camsOff = 0, camTimer = null, radioBusy = 0, ending = null, room = null, spoke = false, northWait = 0;
+const nextTower = (f) => world.towerList.filter((t) => t.part >= 0 && !quest.parts[t.part]).sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0] || null;
+/** Where the compass mark points: [x, z] or null. */
+function goalPoint(f) {
+  const h = world.hq, o = objective(quest, h?.unlocked);
+  if (o.stage === 'parts') { const t = nextTower(f); return t && [t.x, t.z + 2.5]; }
+  if (o.stage === 'hq') return h && [h.padX, h.padZ];
+  if (o.stage === 'console') return h && [h.consoleX, h.consoleZ];
+  if (o.stage === 'mountain') return [SWITCH.x, SWITCH.z];
+  return null;
+}
+function takePart(t) {
+  if (quest.parts[t.part]) return;
+  quest.parts[t.part] = true;
+  saveQuest(quest);
+  audio.start(); audio.pickup();
+  const n = partCount(quest);
+  if (hasRadio(quest)) say('The radio is whole.', 'Tap 📻 (or press R) and call for help.', 7000);
+  else say(`${PARTS[t.part]} recovered.`, `${n} of ${PARTS.length}. From up here you can pick out the next red light.`, 6000);
+}
+function useRadio() {
+  if (!world || phase !== 'play' || !hasRadio(quest) || clock < radioBusy || room || ending || jail) return;
+  radioBusy = clock + 6;
+  audio.start();
+  const first = !quest.called, voice = first || Math.random() < 0.55;
+  audio.radio(voice);
+  say('…kssshhh…', 'You call for help. Nothing but static.', 1400, true);
+  if (voice) setTimeout(() => say('“…h—elp… me…”', 'A voice, broken and far away. Then static again.', 3600, true), 1600);
+  else setTimeout(() => say('…kssshhh…', 'Only static.', 2600, true), 1600);
+  if (first) {
+    quest.called = true;
+    saveQuest(quest);
+    setTimeout(() => say('Someone else is out there.', 'The cameras are still recording. Whoever watches them may know who. Try the security room.', 7500), 5400);
+  }
+}
+onTap($('radio'), useRadio);
+
+function deskText() {
+  const lines = [camsOff > 0 ? 'CAMERAS: OFFLINE' : 'CAMERAS: RECORDING', feeds.power.value ? 'MONITORS: ON' : 'MONITORS: OFF'];
+  if (quest.traced) lines.push('RESTART SIGNAL TRACED:', '1 mile NORTH, the mountain top');
+  else if (camsOff > 0) lines.push('waiting…');
+  $('deskstat').textContent = lines.join('\n');
+  $('deskmon').textContent = feeds.power.value ? 'Monitors off' : 'Monitors on';
+  $('deskcam').disabled = camsOff > 0;
+}
+function toggleMonitors() {
+  feeds.power.value = feeds.power.value ? 0 : 1;
+  audio.start(); audio.zap(0.4);
+  deskText();
+}
+function shutCameras() {
+  if (camsOff > 0) return;
+  camsOff = 7;
+  feeds.dead = true;
+  audio.start(); audio.powerDown();
+  deskText();
+}
+/** Somebody, somewhere, turns them back on. */
+function restartCameras() {
+  camsOff = 0;
+  feeds.dead = false;
+  audio.zap(0.8); audio.robot('wake', 1);
+  const first = !quest.traced;
+  quest.traced = true;
+  saveQuest(quest);
+  deskText();
+  say('Remote restart.', first ? 'Something switched them back on. The signal came from the mountain, a mile north.' : 'They are back on. It will not let you keep them off.', 7000);
+}
+
+// ---- flying: only in the dream you chose to go back to ----
+function toggleFly() {
+  if (!world || phase !== 'play' || !quest.done || room || ending || jail || mauled) return;
+  flying = !flying;
+  climber.reset(); ladder.at = ladder.deck = null;
+  player.vy = 0; land.vy = 0; land.climbing = false;
+  if (flying) { player.feet.y += 1.2; say('You leave the ground.', touchUI ? 'Look where you want to go. ▲ and ▼ rise and sink.' : 'Look where you want to go. Space rises, C sinks.', 6000, true); }
+}
+onTap($('fly'), toggleFly);
+const held = { up: false, down: false };
+for (const k of ['up', 'down']) {
+  const b = $(k);
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); held[k] = true; try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ } });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { held[k] = false; });
+}
+function flyStep(dt, f, fwd, side, speed, playing) {
+  if (!playing) return;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw), cp = Math.cos(pitch);
+  const rise = (keys.has('Space') || held.up ? 1 : 0) - (keys.has('KeyC') || held.down ? 1 : 0);
+  const vx = (-sin * fwd * cp + cos * side) * speed, vz = (-cos * fwd * cp - sin * side) * speed, vy = Math.sin(pitch) * fwd * speed + rise * 9;
+  const bodies = world.towers.bodies();
+  const n = Math.max(1, Math.ceil(Math.hypot(vx, vy, vz) * dt / 0.2));
+  for (let i = 0; i < n; i++) { // small steps, so walls stay solid even at speed
+    const h = dt / n;
+    if (!hits(bodies, f.x + vx * h, f.y, f.z)) f.x += vx * h;
+    if (!hits(bodies, f.x, f.y, f.z + vz * h)) f.z += vz * h;
+    if (!hits(bodies, f.x, f.y + vy * h, f.z)) f.y += vy * h;
+  }
+  f.y = Math.min(420, Math.max(floorAt(f.x, f.z), f.y));
+  player.onFloor = false; land.onFloor = false;
+}
+
+// ---- the end: the switch, the storm, the bedroom ----
+function endDream() {
+  if (ending || quest.done) return;
+  ending = { t: 0, surged: false, zap: 0 };
+  keys.clear(); stick = null; look = null; $('pad').style.display = 'none';
+  hqui.prompt(null);
+  audio.powerDown();
+  say('You pull the switch.', 'Every light in the world goes out.', 2600);
+}
+function endingFrame(dt, f) {
+  const e = ending;
+  e.t += dt;
+  if (e.t < 3) { // darkness
+    U.power.value = -100; powerAt = null;
+    post.final.exposure.value = Math.max(0.12, 1.25 - e.t * 0.6);
+  } else if (e.t < 9) { // and then it all comes back at once
+    if (!e.surged) { e.surged = true; storm.start(f); audio.surge(); U.power.value = 900; }
+    post.final.exposure.value = MOODS[mood].exposure * (Math.random() < 0.12 ? 2.4 : 1);
+    storm.update(dt, f);
+    if ((e.zap -= dt) < 0) { e.zap = 0.08 + Math.random() * 0.2; audio.zap(); }
+    camera.position.x += (Math.random() - 0.5) * 0.05; camera.position.y += (Math.random() - 0.5) * 0.05;
+    $('flash').style.opacity = String(Math.max(0, (e.t - 7.6) / 1.4));
+  } else {
+    storm.stop();
+    quest.done = true;
+    saveQuest(quest);
+    ending = null;
+    wakeInBed();
+  }
+}
+function wakeInBed() {
+  applyMood();
+  room = { t: 0 };
+  flying = false;
+  climber.reset(); ladder.at = ladder.deck = null;
+  keys.clear(); stick = null; look = null;
+  document.body.classList.add('room');
+  player.feet.set(BED.x + 1.5, 0, BED.z + 0.4);
+  yaw = -2.4; pitch = -0.1;
+  $('title').textContent = 'Somewhere bright';
+  $('sub').textContent = '';
+  $('flash').style.transition = 'opacity 2.4s';
+  $('flash').style.opacity = '0';
+  setTimeout(() => say('You wake up.', 'Clean sheets. Morning light. Was it all a dream?', 7000), 1500);
+}
+function dreamAgain() {
+  if (!room || room.t < 4) return;
+  room = null;
+  hqui.prompt(null);
+  document.body.classList.remove('room');
+  $('flash').style.transition = '';
+  U.power.value = 900; powerAt = null;
+  player.feet.set(PITCH / 2, 0, 14);
+  player.vy = 0; yaw = 0; pitch = 0.12; slow = 1;
+  applyMood();
+  audio.sleep();
+  say('Back in the dream.', touchUI ? 'Tap 🕊 to fly.' : 'Press G to fly.', 7000);
+}
+function roomFrame(dt, vx, vz) {
+  const f = player.feet;
+  room.t += dt;
+  const up = Math.min(1, Math.max(0, (room.t - 1.5) / 2.8)), k = up * up * (3 - 2 * up);
+  if (up >= 1) {
+    const ox = f.x, oz = f.z;
+    f.x += vx * dt * 0.7; f.z += vz * dt * 0.7;
+    bedroom.push(f);
+    bob += Math.hypot(f.x - ox, f.z - oz) * Math.PI / 1.5;
+    camera.position.set(f.x, 1.62 - Math.abs(Math.sin(bob)) * 0.03, f.z);
+    camera.rotation.set(pitch, yaw, 0);
+  } else { // lying on the pillow, then sitting up and standing beside the bed
+    camera.position.set(BED.x + (f.x - BED.x) * k, 0.85 + 0.77 * k, BED.z - 0.6 + (f.z - BED.z + 0.6) * k);
+    camera.rotation.set(1.2 * (1 - k) + pitch * k, Math.PI + (yaw - Math.PI) * k, 0);
+  }
+  const atBed = up >= 1 && room.t > 6 && bedroom.atBed(f);
+  hqui.prompt(playingNow() && atBed ? 'bed' : null, 'Lie back down and dream again. This time, fly.  [E]');
+  audio.update(dt, 99, 0, true);
+  post.final.exposure.value = 0.95;
+  post.ultra.haze.value = 0; post.ultra.sun.strength = 0;
+  renderer.setRenderTarget(post.target);
+  renderer.render(bedroom.scene, camera);
+  post.render(clock, camera);
+}
+function resetStory() {
+  clearQuest();
+  room = null; ending = null; flying = false; spoke = false;
+  storm.stop();
+  document.body.classList.remove('room');
+  $('flash').style.opacity = '0';
+  $('console').hidden = true;
+}
+/** Every frame outdoors: the objective line, the buttons, the far mountain and the northern land. */
+function questFrame(dt, f, playing) {
+  if (camsOff > 0 && (camsOff -= dt) <= 0) restartCameras();
+  const inGame = phase === 'play';
+  $('radio').hidden = !(inGame && hasRadio(quest));
+  $('fly').hidden = !(inGame && quest.done);
+  $('alt').hidden = !(flying && touchUI);
+  const o = inGame ? objective(quest, world.hq?.unlocked) : null;
+  const line = o ? o.text : '';
+  if ($('goal').textContent !== line) $('goal').textContent = line;
+  const target = nextTower(f);
+  world.watch.update(clock, quest.parts, target);
+  world.summit.update(dt, clock, !ending);
+  // the further north (or higher) you are, the further you can see
+  const m = MOODS[mood];
+  const open = Math.max(THREE.MathUtils.smoothstep(NZ - f.z, 60, 520), flying ? 1 : 0, ladder.deck || ladder.at ? Math.min(1, (f.y - (ladder.deck || ladder.at).y) / TOWER_H) : 0);
+  const see = THREE.MathUtils.lerp(m.see, 170, open);
+  scene.fog.far = THREE.MathUtils.damp(scene.fog.far, see, 1.5, dt);
+  if ((northWait -= dt) <= 0) {
+    northWait = 0.05;
+    if (f.z < NZ + scene.fog.far + 60) world.north.update(f.x, f.z, scene.fog.far);
+  }
+  world.north.horizon(THREE.MathUtils.smoothstep(NZ - f.z, 350, 700) * (1 - THREE.MathUtils.smoothstep(NZ - f.z, 1350, 1480)));
+  // the brain speaks when you come close
+  if (playing && !spoke && !quest.done && Math.hypot(f.x - SUMMIT.x, f.z - SUMMIT.z) < 14 && Math.abs(f.y - SUMMIT.y) < 3) {
+    spoke = true;
+    audio.radio(true);
+    say('“…help… me…”', 'The voice from the radio. It was coming from here all along.', 6000);
+    setTimeout(() => phase === 'play' && !ending && !quest.done && say('“I turned the lights on.”', 'I have been alone for three hundred years. Please… the switch.', 7000), 7000);
+  }
+}
+
 const playingNow = () => phase === 'play' && menu.hidden && !modal;
 
 function frame(now) {
@@ -839,20 +1102,34 @@ function frame(now) {
   }
   const len = Math.hypot(fwd, side);
   if (len > 0) { fwd /= len; side /= len; }
-  if (!playing || !len || mauled) speed = 0;
+  if (!playing || !len || mauled || ending) speed = 0;
   speed *= 1 - 0.45 * (player.feet.z > EDGE ? swampAt(player.feet.x, player.feet.z) : 0); // wading is slow
+  if (inWater(player.feet.x, player.feet.z, player.feet.y)) speed *= 0.55;
+  if (flying) speed *= key('ShiftLeft', 'ShiftRight') || (stick && Math.hypot(stick.dx, stick.dy) > 0.9) ? 4.5 : 3;
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
   if (jail) { jailFrame(dt, vx, vz); return; }
+  if (room) { roomFrame(dt, vx, vz); return; }
   const f = player.feet, ox = f.x, oz = f.z, oy = f.y;
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   if (!playing) climber.reset();
   const giants = world.wilds.giants();
-  if (climber.on) {
+  const tower = flying || climber.on || !playing ? null : towerStep(ladder, f, world.towerList, fwd * (speed ? 1 : 0), vx, vz, dt, () => { yaw = 0; });
+  if (flying) flyStep(dt, f, fwd, side, speed, playing);
+  else if (tower) { player.vy = 0; player.onFloor = tower === 'deck'; land.vy = 0; land.climbing = false; land.onFloor = tower === 'deck'; }
+  else if (climber.on) {
     // hanging on the ivy: forward/back climbs, sideways shuffles, Space lets go
     if (keys.has('Space')) { f.x += climber.nx * 0.5; f.z += climber.nz * 0.5; climber.release(player); }
     else climber.step(dt, f, player, speed ? fwd : 0, speed ? side : 0, rx, rz, world.towers.bodies());
+  } else if (f.z < NZ) {
+    // the northern land: walk the slopes, climb the rock faces, swim the river
+    climber.step(dt, f, player, 0, 0, rx, rz, null);
+    land.vy = land.vy || 0;
+    terrainStep(land, f, vx, vz, dt);
+    player.vy = 0; player.onFloor = land.onFloor;
+    bump(f);
   } else {
+    land.vy = 0; land.climbing = false; land.onFloor = player.onFloor;
     climber.step(dt, f, player, 0, 0, rx, rz, null); // ticks the cooldown
     player.step(dt, vx, vz, world.towers.bodies());
     standOnCrown(f, player, giants);
@@ -867,20 +1144,22 @@ function frame(now) {
       else if (giants.length && (climber.tryGrabTree(f, -sin, -cos, player, giants) || climber.tryDescendTree(f, -sin, -cos, player, giants))) yaw = Math.atan2(climber.nx, climber.nz); // onto a giant tree's vines, facing the trunk
     }
   }
-  const moved = Math.hypot(f.x - ox, f.z - oz);
+  const moved = flying ? 0 : Math.hypot(f.x - ox, f.z - oz);
   const mx = dt ? (f.x - ox) / dt : 0, mz = dt ? (f.z - oz) / dt : 0;
 
   walked += moved;
   if (playing && moved < 2) walkedTotal += moved; // a jump of more than 2 m in a frame is a teleport (jail, new city), not walking
   bob += moved * Math.PI / (speed > 4 ? 2.1 : 1.5); // one dip per footstep
   if (climber.on) climbBob += Math.abs(f.y - oy) * 2.4;
-  const grounded = player.onFloor && !climber.on;
+  const grounded = player.onFloor && !climber.on && !flying;
+  if (ladder.at || land.climbing) climbBob += Math.abs(f.y - oy) * 2.4;
   bobAmp = THREE.MathUtils.damp(bobAmp, grounded ? Math.min(1.25, (dt ? moved / dt : 0) / 4.2) : 0, 9, dt);
   if (walked > (speed > 4 ? 2.1 : 1.5)) {
     walked = 0;
-    const wet = f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
-    audio.step(indoors ? 'floor' : wet ? 'water' : world.mask.grass(f.x, f.z) > 0.3 ? 'grass' : 'floor');
-    if (wet) addRipple(f.x, f.z, clock, 1);
+    const up = f.z < NZ;
+    const wet = up ? inWater(f.x, f.z, f.y) : f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
+    audio.step(indoors || ladder.deck ? 'floor' : wet ? 'water' : up ? (f.z > SUMMIT.z + 300 && f.y < 30 ? 'grass' : 'floor') : world.mask.grass(f.x, f.z) > 0.3 ? 'grass' : 'floor');
+    if (wet && !up) addRipple(f.x, f.z, clock, 1);
   }
 
   slow += dt;
@@ -905,7 +1184,7 @@ function frame(now) {
   if (phase !== 'play') camera.position.set(PITCH / 2 + Math.sin(clock * 0.05) * 0.6, 2.4 + Math.sin(clock * 0.09) * 0.4, 22 - (clock % 90) * 0.12), camera.rotation.set(0.2 + Math.sin(clock * 0.07) * 0.05, Math.sin(clock * 0.045) * 0.16, 0);
   U.player.value.copy(f);
   if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
-  world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors);
+  world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors, camsOff > 0);
   updateCompass(f);
   if (phase === 'play') updateDistance(f);
   if (world.hq) {
@@ -915,12 +1194,20 @@ function frame(now) {
   nightHintTick(dt, playing);
   campButtons();
   feedButtons();
+  questFrame(dt, f, playing);
   if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
   // one prompt per frame: the HQ's pad or note first, else whatever the camp offers
   const reach = world.hq?.reach(f, yaw) ?? null;
   let what = playing && !climber.on ? reach : null, label;
+  if (what === 'console') label = 'Use the console  [E]';
   if (playing && !napping && !climber.on && !reach) {
     if (atCamp()) { what = 'camp'; label = 'Sleep a few hours  [E]'; }
+  }
+  actNow = null;
+  if (playing && !ending && !what) {
+    const part = world.watch.reachPart(f, quest.parts);
+    if (part) { what = 'act'; label = `Take the ${PARTS[part.part].toLowerCase()}  [E]`; actNow = () => takePart(part); }
+    else if (quest.traced && !quest.done && Math.hypot(f.x - SWITCH.x, f.z - SWITCH.z) < 2.3 && Math.abs(f.y - SUMMIT.y) < 1.5) { what = 'act'; label = 'Throw the power switch  [E]'; actNow = endDream; }
   }
   hqui.prompt(what, label);
   world.courtyard.update(clock, renderer, camera.position);
@@ -938,7 +1225,7 @@ function frame(now) {
   }
   if (QUALITY[quality].ultra) scatterLight();
   torch.position.copy(camera.position);
-  torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * 0.8, 5, dt);
+  torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * (f.z < NZ ? 2.6 : 0.8), 5, dt);
   torch.color.lerp(indoors ? TORCH_IN : TORCH_OUT, Math.min(1, dt * 4)); // a cool, grey-green light in the abandoned rooms
 
   trail.update(dt, f, mx, mz);
@@ -946,7 +1233,7 @@ function frame(now) {
   if (phase === 'play') prison.tick(clock); // the doctor keeps walking whether or not a monitor is drawn this frame
   robotTarget.set(THREE.MathUtils.clamp(U.player.value.x, -EDGE + 1, EDGE - 1), U.player.value.y, THREE.MathUtils.clamp(U.player.value.z, -EDGE + 1, EDGE - 1)); // the bot keeps to the city
   robot.update(menu.hidden ? dt : 0, robotTarget, camera, MOODS[mood].gleam);
-  world.gators.update(menu.hidden ? dt : 0, { x: f.x, y: f.y, z: f.z, speed: dt ? moved / dt : 0, ok: playing && !napping && !mauled && !indoors, free: playing && !napping && !mauled && !jail && !climber.on && !indoors }, clock, camera, scene.fog.far);
+  world.gators.update(menu.hidden ? dt : 0, { x: f.x, y: f.y, z: f.z, speed: dt ? moved / dt : 0, ok: playing && !napping && !mauled && !indoors, free: playing && !napping && !mauled && !jail && !climber.on && !indoors && !flying && !ladder.at && !ladder.deck && f.z > NZ }, clock, camera, scene.fog.far);
   if (playing && menu.hidden) { // game days: 15 minutes of play is one (sleeping until dawn is the other way); pets are saved every few seconds
     feeding.played += dt;
     if (feeding.played >= DAY_SECS) { newDay(); if (world.gators.petCount) say('A new day.', 'Your gators are hungry again.', 5000, true); }
@@ -955,10 +1242,11 @@ function frame(now) {
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
   world.skyline.update(clock);
+  if (ending) endingFrame(dt, f);
   audio.update(dt, lampNear, powerHere, Boolean(indoors));
 
   frames++;
-  if (QUALITY[quality].mirror && camera.position.y < (QUALITY[quality].ultra ? 60 : 14)) mirror.render(renderer, scene, camera, world.ground);
+  if (QUALITY[quality].mirror && camera.position.z > NZ - 30 && camera.position.y < (QUALITY[quality].ultra ? 60 : 14)) mirror.render(renderer, scene, camera, world.ground);
   if (world.hq?.active && phase === 'play') feeds.update(renderer, scene, dt, { cameras: world.cameras.list, ground: world.ground.uniforms, sky, hide: [world.hq.inside], clock, exposure: MOODS[mood].exposure });
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);
@@ -989,6 +1277,6 @@ window.__game = {
   go(x, z, y = 0) { player.feet.set(x, y, z); player.vy = 0; slow = 1; },
   play() { ignite(); powerAt = null; U.power.value = 900; },
   mood(i) { mood = i; applyMood(); },
-  camp, campAct, maul, get bites() { return bites; }, get mauled() { return mauled; }, get napping() { return napping; }, get moodNow() { return mood; },
+  camp, campAct, maul, get quest() { return quest; }, takePart, useRadio, shutCameras, toggleMonitors, endDream, dreamAgain, toggleFly, get flying() { return flying; }, get room() { return room; }, get ending() { return ending; }, get camsOff() { return camsOff; }, heightAt, get yaw() { return yaw; }, get ladder() { return ladder; }, get bites() { return bites; }, get mauled() { return mauled; }, get napping() { return napping; }, get moodNow() { return mood; },
   quality(i) { quality = i; chosen = String(i); applyQuality(); },
 };

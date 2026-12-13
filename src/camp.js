@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const FLAMES = [[0, 0.32, 1.0, '#ff7a1c'], [0.07, 0.5, 0.8, '#ffa63a'], [-0.08, 0.62, 0.62, '#ffcc66'], [0.03, 0.82, 0.42, '#ffe2a0'], [-0.04, 0.4, 0.7, '#ff5a14']];
 
-export function makeCamp({ scene, dot, light, environment }) {
+export function makeCamp({ scene, dot, light, environment, ground = () => 0 }) {
   const fire = new THREE.Group(), roll = new THREE.Group();
   fire.visible = roll.visible = false;
   scene.add(fire, roll);
@@ -55,8 +55,8 @@ export function makeCamp({ scene, dot, light, environment }) {
     state,
     get hasFire() { return Boolean(state.fire); },
     get hasRoll() { return Boolean(state.roll); },
-    light(x, z) { fire.position.set(x, 0, z); fire.visible = true; state.fire = { x, z }; state.burn = 1; state.grow = 0; },
-    lay(x, z, yaw) { roll.position.set(x, 0, z); roll.rotation.y = yaw; roll.visible = true; state.roll = { x, z, yaw }; },
+    light(x, z) { fire.position.set(x, ground(x, z), z); fire.visible = true; state.fire = { x, z }; state.burn = 1; state.grow = 0; },
+    lay(x, z, yaw) { roll.position.set(x, ground(x, z), z); roll.rotation.y = yaw; roll.visible = true; state.roll = { x, z, yaw }; },
     /** hours pass: down to embers */
     settle() { state.burn = 0.22; },
     /** put just the fire out (the bedroll stays) */
@@ -68,7 +68,7 @@ export function makeCamp({ scene, dot, light, environment }) {
       if (!state.fire) return;
       state.grow = Math.min(1, state.grow + dt * 0.7);
       const k = state.grow * state.burn, flick = 0.82 + 0.18 * Math.sin(t * 13) * Math.sin(t * 5.1 + 1) + 0.08 * Math.sin(t * 29);
-      light.position.set(state.fire.x, 0.9, state.fire.z);
+      light.position.set(state.fire.x, fire.position.y + 0.9, state.fire.z);
       light.intensity = 46 * k * flick;
       log.emissiveIntensity = 0.15 + 0.55 * state.burn * (0.7 + 0.3 * flick);
       flames.forEach((f, i) => {

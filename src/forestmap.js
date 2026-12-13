@@ -6,6 +6,10 @@ export const ROAD_X = PITCH / 2;       // the street it grows out of
 export const ROAD_HALF = 4;            // 8 m wide
 export const FOREST_HALF = 62;         // (old) half-width of the forest strip along the road; the jungle is now endless on every side
 
+export const NORTH = -EDGE - 20;      // beyond this the hills, river and mountain take over (terrain.js)
+export const CLEARINGS = [];           // { x, z, r }: nothing grows or floods here (the watchtowers)
+export const cleared = (x, z, m = 0) => CLEARINGS.some((c) => Math.abs(x - c.x) < c.r + m && Math.abs(z - c.z) < c.r + m);
+
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // every city has its own road: three waves with their own phases
@@ -52,7 +56,7 @@ const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - 
 /** Standing water, 0 (dry) to 1 (deep). The road itself is always a dry causeway. */
 export function swampAt(x, z) {
   const out = beyond(x, z);
-  if (out < 50) return 0;
+  if (out < 50 || z < NORTH || cleared(x, z, 5)) return 0;
   const d = roadDist(x, z), g = SW;
   const n = vnoise(x / 52 + g, z / 52) * 0.58 + vnoise(x / 18, z / 18 + g) * 0.28 + vnoise(x / 6.5, z / 6.5) * 0.14;
   return smooth(0.57, 0.7, n) * smooth(ROAD_HALF + 2.5, ROAD_HALF + 9, d) * smooth(50, 170, out);
@@ -61,7 +65,7 @@ export function swampAt(x, z) {
 /** Grass density out here (the same numbers the blades and the ground shader read). */
 export function forestGrass(x, z) {
   const out = beyond(x, z);
-  if (out <= -6) return 0;
+  if (out <= -6 || z < NORTH || cleared(x, z, -3)) return 0;
   const t = depth(x, z), off = roadDist(x, z);
   const n = vnoise(x / 6, z / 6) * 0.6 + vnoise(x / 1.7, z / 1.7) * 0.4;
   if (off < ROAD_HALF - 0.4) return Math.max(0, (n - 0.55) * 1.4 * (0.3 + t) + (off > ROAD_HALF - 1.4 ? 0.12 * t : 0)); // the carriageway: tufts in the cracks

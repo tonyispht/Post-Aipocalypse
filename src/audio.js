@@ -104,6 +104,37 @@ export function makeAudio() {
     bite() { burst(2200, 1.5, 0.5, 0.09); burst(300, 1, 0.55, 0.4, 'lowpass', 0.03); tone(90, 34, 0.6, 0.8, 0.03); tone(2300, 2100, 0.04, 2.4, 0.4, 'sine'); },
     /** the cell door slamming and locking */
     jail() { tone(150, 55, 0.5, 0.7); burst(800, 2, 0.35, 0.35); burst(2400, 6, 0.25, 0.12, 'bandpass', 0.4); tone(300, 200, 0.12, 0.2, 0.55, 'square'); },
+    /** the radio: a wash of static, and sometimes a broken voice. Returns what can be made out. */
+    radio(voice) {
+      for (let i = 0; i < 46; i++) burst(900 + Math.random() * 2600, 0.5 + Math.random(), 0.05 + Math.random() * 0.09, 0.08 + Math.random() * 0.14, 'bandpass', i * 0.095);
+      tone(1900, 500, 0.025, 1.2, 0.1, 'sine'); tone(640, 2300, 0.018, 0.9, 2.6, 'sine');
+      if (!voice || !ctx || !on) return;
+      // a throat (a buzzing tone) through two moving mouth resonances: "h-el-p ... me"
+      const say = (at, len, f0, a, b) => {
+        const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 0.78, t + len);
+        const wob = ctx.createOscillator(), wg = ctx.createGain();
+        wob.frequency.value = 23; wg.gain.value = 9; wob.connect(wg).connect(o.frequency);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        for (const k of [0, 1]) {
+          const f = ctx.createBiquadFilter();
+          f.type = 'bandpass'; f.Q.value = 9;
+          f.frequency.setValueAtTime(a[k], t); f.frequency.linearRampToValueAtTime(b[k], t + len);
+          o.connect(f).connect(g);
+        }
+        g.connect(master);
+        o.start(t); wob.start(t); o.stop(t + len + 0.05); wob.stop(t + len + 0.05);
+      };
+      burst(2500, 1, 0.12, 0.09, 'highpass', 1.45);
+      say(1.52, 0.55, 165, [650, 1800], [420, 950]); burst(3000, 2, 0.14, 0.04, 'bandpass', 2.12);
+      say(2.45, 0.6, 140, [320, 1100], [300, 2250]);
+    },
+    /** the mains dying */
+    powerDown() { tone(520, 28, 0.3, 2.4, 0, 'sawtooth'); tone(120, 30, 0.45, 2.2); burst(400, 1, 0.3, 0.5, 'lowpass'); },
+    /** an arc cracking nearby */
+    zap(loud = 1) { burst(2500 + Math.random() * 4000, 2, 0.28 * loud, 0.05 + Math.random() * 0.12, 'highpass'); tone(100 + Math.random() * 90, 60, 0.12 * loud, 0.14, 0, 'square'); },
+    pickup() { tone(520, 780, 0.09, 0.14, 0, 'triangle'); tone(780, 1170, 0.08, 0.2, 0.13, 'triangle'); },
     /** drifting off */
     sleep() { tone(330, 110, 0.07, 3.2, 0, 'triangle'); tone(220, 82, 0.05, 3.6, 0.4, 'sine'); },
     /** a fire crackling; level 0 to 1 (nearer and brighter is louder). Called every frame while one burns. */

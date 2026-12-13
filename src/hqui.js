@@ -3,13 +3,14 @@ import { onTap } from './tap.js';
 
 const DIGITS = /^(?:Digit|Numpad)(\d)$/;
 
-export function makeHQUI({ hq, setModal, bed, camp }) {
+export function makeHQUI({ hq, setModal, bed, camp, act, desk }) {
   const $ = (id) => document.getElementById(id);
   const use = $('use'), pin = $('pin'), show = $('pinshow'), keys = $('pinkeys'), note = $('note'), body = $('notebody'), box = pin.firstElementChild;
   let kind = null, entered = '', locked = false, open = null;
 
   const draw = () => { show.textContent = Array.from({ length: 4 }, (_, i) => entered[i] || '–').join(' '); };
-  const close = () => { pin.hidden = true; note.hidden = true; open = null; entered = ''; locked = false; show.className = ''; draw(); setModal(false); };
+  const desk_ = $('console');
+  const close = () => { pin.hidden = true; note.hidden = true; desk_.hidden = true; open = null; entered = ''; locked = false; show.className = ''; draw(); setModal(false); };
 
   function press(d) {
     const h = hq();
@@ -37,15 +38,20 @@ export function makeHQUI({ hq, setModal, bed, camp }) {
     keys.append(b);
   }
   $('pinclose').onclick = close;
+  $('deskclose').onclick = close;
+  $('deskmon').onclick = () => desk.monitors();
+  $('deskcam').onclick = () => desk.cameras();
   note.onclick = close;
   draw();
 
   function activate() {
     if (kind === 'bed') { bed?.(); return; }
     if (kind === 'camp') { camp?.(); return; }
+    if (kind === 'act') { act?.(); return; }
     const h = hq();
     if (!h || !kind || open) return;
     if (kind === 'pad') { pin.hidden = false; open = 'pad'; }
+    else if (kind === 'console') { desk_.hidden = false; open = 'console'; desk.opened(); }
     else {
       body.innerHTML = '';
       h.noteLines().forEach((l, i) => { const p = document.createElement('p'); p.textContent = l; if (i === 2) p.className = 'code'; body.append(p); });

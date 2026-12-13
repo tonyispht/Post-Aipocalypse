@@ -50,6 +50,7 @@
   #dist{margin-top:6px;font-size:12px;font-variant-numeric:tabular-nums;line-height:1.35}#dist b{color:var(--lamp);font-weight:600}
   body.jailed #fromcity{display:none}
   #tools{position:fixed;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));display:flex;gap:6px}
+  @media (max-width:560px){#tools{flex-direction:column}} /* a phone held upright: keep clear of the compass */
   #pad{display:none;position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:2px solid rgba(230,245,230,.25);pointer-events:none}
   #knob{position:absolute;left:31px;top:31px;width:48px;height:48px;border-radius:50%;background:rgba(230,245,230,.32)}
   #pad.running{border-color:var(--lamp)}#pad.running #knob{background:var(--lamp)}
@@ -62,7 +63,7 @@
   #help{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:56vw;text-align:center;font-size:12px;opacity:0;transition:opacity 1s;pointer-events:none;text-shadow:0 1px 6px #000}
   #loading{position:fixed;left:50%;top:45%;transform:translateX(-50%);background:var(--glass);border-radius:10px;padding:8px 14px;white-space:nowrap}
 </style>
-<div class="hud" id="card"><div id="title">The Overgrown District</div><div id="sub"></div><div id="dist"><div id="walkedtotal"></div><div id="fromcity"></div></div></div>
+<div class="hud" id="card"><div id="title">The Overgrown District</div><div id="sub"></div><div id="dist"><div id="walkedtotal"></div><div id="fromcity"></div></div><div id="goal"></div></div>
 <style>
   #compass{position:fixed;left:50%;top:calc(36px + env(safe-area-inset-top));transform:translateX(-50%);width:min(320px,92vw);height:52px;pointer-events:none;text-shadow:0 1px 5px #000;font-size:12px;
     -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
@@ -73,7 +74,7 @@
   #heading{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);font-size:11px;opacity:.75;pointer-events:none;text-shadow:0 1px 5px #000;font-variant-numeric:tabular-nums}
 </style>
 <div class="hud" id="heading"></div><div class="hud" id="compassc"></div><div class="hud" id="compass"></div>
-<div class="hud" id="tools"><button id="feed" aria-label="Feed the baby gator (E)" title="Feed the baby gator (E)" hidden>🍖</button><button id="camp" aria-label="Set up camp (F)" title="Set up camp (F)">⛺</button><button id="fireout" aria-label="Put the fire out" title="Put the fire out" hidden>💧</button><button id="pickup" aria-label="Pick up the bedroll" title="Pick up the bedroll" hidden>🎒</button><button id="mood" aria-label="Change the time of day" hidden>◐</button><button id="open" aria-label="Menu">☰</button></div>
+<div class="hud" id="tools"><button id="feed" aria-label="Feed the baby gator (E)" title="Feed the baby gator (E)" hidden>🍖</button><button id="camp" aria-label="Set up camp (F)" title="Set up camp (F)">⛺</button><button id="fireout" aria-label="Put the fire out" title="Put the fire out" hidden>💧</button><button id="pickup" aria-label="Pick up the bedroll" title="Pick up the bedroll" hidden>🎒</button><button id="mood" aria-label="Change the time of day" hidden>◐</button><button id="radio" aria-label="Use the radio (R)" title="Use the radio (R)" hidden>📻</button><button id="fly" aria-label="Fly (G)" title="Fly (G)" hidden>🕊</button><button id="open" aria-label="Menu">☰</button></div>
 <div id="maul"></div>
 <div id="say" role="status"></div>
 <div class="hud" id="help">Left thumb: push a little to walk, all the way to run.<br>Right thumb looks.<br>Keyboard: WASD, Shift, drag to look.</div>
@@ -97,9 +98,26 @@
   #note small{display:block;margin-top:10px;font-size:11px;opacity:.55;font-style:normal;font-family:system-ui,sans-serif}
 </style>
 <button class="hud" id="use" hidden></button>
+<div id="console" role="dialog" aria-label="Security console" hidden><div><b>MASTER CONSOLE</b><div id="deskstat"></div><button id="deskmon">Monitors off</button><button id="deskcam">Shut down cameras</button><button id="deskclose" class="quiet">Step back</button></div></div>
 <div id="pin" role="dialog" aria-label="Pin pad" hidden><div><b>RESTRICTED</b><div id="pinshow">– – – –</div><div id="pinkeys"></div><button id="pinclose" class="quiet">Step back</button></div></div>
 <div id="note" role="dialog" aria-label="A note" hidden><div><div id="notebody"></div><small>tap to put it back</small></div></div>
 
+<style>
+  #goal{margin-top:6px;font:italic 12px Georgia,serif;color:#8fe6d0;max-width:min(300px,56vw);line-height:1.3}
+  body.jailed #goal,body.room #goal{display:none}
+  body.room #dist,body.room #heading,body.room #compassc,body.room #compass,body.room #camp,body.room #radio,body.room #fly,body.room #fireout,body.room #pickup,body.room #feed,body.room #alt{display:none}
+  #console{position:fixed;inset:0;z-index:5;background:rgba(2,7,6,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+  #console[hidden]{display:none}
+  #console>div{width:min(300px,100%);background:#0b1517;border:1px solid #2c4a4c;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;align-items:stretch;text-align:center}
+  #console b{font:600 12px ui-monospace,monospace;letter-spacing:.3em;color:#8fd6c8}
+  #deskstat{font:13px/1.5 ui-monospace,monospace;color:#d8fff4;min-height:4.5em;white-space:pre-line}
+  #alt{position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+  #alt[hidden]{display:none}
+  #alt button{width:56px;height:56px;font-size:22px;touch-action:none}
+  #flash{position:fixed;inset:0;background:#eaf6ff;opacity:0;pointer-events:none;z-index:4}
+</style>
+<div class="hud" id="alt" hidden><button id="up" aria-label="Fly up (Space)">▲</button><button id="down" aria-label="Fly down (C)">▼</button></div>
+<div id="flash"></div>
 <style>
   #menu{position:fixed;inset:0;background:rgba(2,7,6,.7);display:flex;align-items:center;justify-content:center;padding:16px}
   #menu>div{background:#0d1a18;border:1px solid var(--rim);border-radius:16px;padding:16px;width:min(320px,100%);max-height:100%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
